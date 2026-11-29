@@ -469,6 +469,8 @@ import {
   PassageNoteSaveInput,
   PassageNotesListInput,
   PassageNotesListResult,
+  PassageOutlineReadInput,
+  PassageOutlineReadResult,
 } from "./passages.ts";
 import {
   ProjectCloneActionInput,
@@ -673,6 +675,7 @@ export const WS_METHODS = {
   passageNotesList: "passageNotes.list",
   passageNotesSave: "passageNotes.save",
   passageNotesDelete: "passageNotes.delete",
+  passageOutlineRead: "passageOutline.read",
   guestShareCreate: "guestShare.create",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
@@ -2487,6 +2490,12 @@ const WsPassageNotesDeleteRpc = Rpc.make(WS_METHODS.passageNotesDelete, {
   error: Schema.Union([PassageNoteError, EnvironmentAuthorizationError]),
 });
 
+const WsPassageOutlineReadRpc = Rpc.make(WS_METHODS.passageOutlineRead, {
+  payload: PassageOutlineReadInput,
+  success: PassageOutlineReadResult,
+  error: Schema.Union([PassageNoteError, EnvironmentAuthorizationError]),
+});
+
 const WsScheduledTasksListWebhookDeliveriesRpc = Rpc.make(
   WS_METHODS.scheduledTasksListWebhookDeliveries,
   {
@@ -2628,6 +2637,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPassageNotesListRpc,
   WsPassageNotesSaveRpc,
   WsPassageNotesDeleteRpc,
+  WsPassageOutlineReadRpc,
   WsScheduledTasksListWebhookDeliveriesRpc,
   WsScheduledTasksGetWebhookDeliveryRpc,
   WsServerReportClientActivityRpc,

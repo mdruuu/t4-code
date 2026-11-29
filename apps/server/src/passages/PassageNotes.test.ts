@@ -44,6 +44,13 @@ const projectionStore = Layer.mock(ProjectionStore.ProjectionStoreV2)({
           } as unknown as OrchestrationV2AppThread)
         : null,
     ),
+  getThreadRecords: () =>
+    Effect.succeed({
+      messages: [
+        { id: MessageId.make("user-1"), role: "user", text: "DECISION: users cannot declare" },
+        { id: messageId, role: "assistant", text: "TOPIC: notes\n[FINISHED: stored]" },
+      ],
+    } as never),
   listBranchThreads: (id) =>
     Effect.succeed(
       id === threadId
@@ -179,6 +186,23 @@ describe("PassageNotes", () => {
       );
       assert.strictEqual(branch.branchOrigin?.threadId, threadId);
       assert.deepStrictEqual(branch.notes, []);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("outlines only the assistant's labelled lines", () =>
+    Effect.gen(function* () {
+      const baseDir = yield* tempBase;
+      const outline = yield* withNotes(
+        baseDir,
+        Effect.flatMap(PassageNotes.PassageNotes, (notes) => notes.outline(threadId)),
+      );
+      assert.deepStrictEqual(outline, {
+        entries: [
+          { kind: "topic", text: "notes", messageId },
+          { kind: "finished", text: "stored", messageId },
+        ],
+        truncated: false,
+      });
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

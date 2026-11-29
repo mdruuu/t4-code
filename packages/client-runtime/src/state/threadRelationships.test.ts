@@ -7,6 +7,8 @@ import {
   immediateThreadRelationships,
   orderWebThreadLineageRows,
   resolveMergeBackTargetThreadId,
+  threadAncestorPath,
+  threadBranchChildren,
   threadRelationshipRowStatus,
 } from "./threadRelationships.ts";
 
@@ -437,5 +439,95 @@ describe("web thread lineage ordering", () => {
         },
       }),
     ).toEqual([dated, missingTransfer, undated]);
+  });
+
+  it("links new branches to their source passage and walks branches of branches", () => {
+    const root = ThreadId.make("root");
+    const fork = ThreadId.make("continue-branch");
+    const fresh = ThreadId.make("new-branch");
+    const nested = ThreadId.make("nested-branch");
+    const at = (iso: string) => DateTime.makeUnsafe(iso);
+    const origin = (threadId: ThreadId, mode: "new" | "continue") => ({
+      mode,
+      threadId,
+      runId: null,
+      messageId: `${threadId}-answer`,
+      text: "quote",
+      start: 0,
+      end: 5,
+      prefix: "",
+      suffix: "",
+    });
+    const graph = deriveThreadRelationshipGraph({
+      threads: [
+        { id: root, createdAt: at("2026-01-01T00:00:00Z"), lineage: { parentThreadId: null } },
+        {
+          id: fresh,
+          createdAt: at("2026-01-01T00:02:00Z"),
+          lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: fresh },
+          branchOrigin: origin(root, "new"),
+        },
+        {
+          id: fork,
+          createdAt: at("2026-01-01T00:01:00Z"),
+          forkedFrom: { type: "run", threadId: root, runId: "run-1" },
+          lineage: { parentThreadId: root, relationshipToParent: "fork", rootThreadId: root },
+          branchOrigin: origin(root, "continue"),
+        },
+        {
+          id: nested,
+          createdAt: at("2026-01-01T00:03:00Z"),
+          lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: nested },
+          branchOrigin: origin(fresh, "new"),
+        },
+      ] as never,
+      projection: null,
+    });
+
+    expect(
+      threadBranchChildren(graph, root).map((edge) => [edge.targetThreadId, edge.branch]),
+    ).toEqual([
+      [fork, { mode: "continue", messageId: "root-answer" }],
+      [fresh, { mode: "new", messageId: "root-answer" }],
+    ]);
+    expect(threadAncestorPath(graph, nested).map((entry) => entry.threadId)).toEqual([
+      root,
+      fresh,
+      nested,
+    ]);
+    // A new branch is not a fork of its source, so merge-back stays with real forks.
+    expect(
+      resolveMergeBackTargetThreadId({
+        thread: graph.nodes.get(fresh)!.thread!,
+      } as never),
+    ).toBeNull();
+  });
+
+  it("ends the ancestor path at a parent this client has no shell for", () => {
+    const child = ThreadId.make("orphan");
+    const graph = deriveThreadRelationshipGraph({
+      threads: [
+        {
+          id: child,
+          lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: child },
+          branchOrigin: {
+            mode: "new",
+            threadId: ThreadId.make("archived-parent"),
+            runId: null,
+            messageId: "m",
+            text: "q",
+            start: 0,
+            end: 1,
+            prefix: "",
+            suffix: "",
+          },
+        },
+      ] as never,
+      projection: null,
+    });
+    expect(threadAncestorPath(graph, child)).toEqual([
+      { threadId: "archived-parent", thread: null },
+      { threadId: child, thread: graph.nodes.get(child)!.thread },
+    ]);
   });
 });

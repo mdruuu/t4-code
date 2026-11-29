@@ -20,6 +20,7 @@ import {
   isParentThreadRelationship,
   threadRelationshipRowStatus,
   orderWebThreadLineageRows,
+  relationshipParentThreadId,
   resolveMergeBackTargetThreadId,
   type ThreadRelationshipEdge,
   type ThreadRelationshipWalkRow,
@@ -58,7 +59,7 @@ import {
   UnplugIcon,
 } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { useRef, useState, type ReactNode } from "react";
+import { Fragment, useRef, useState, type ReactNode } from "react";
 import type { MessageResolver } from "~/i18n/messages";
 
 import { useArchivedThreadSnapshots } from "../../lib/archivedThreadsState";
@@ -87,6 +88,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { AgentElapsed } from "./AgentElapsed";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import { ThreadLineageWorkflowRow } from "./ThreadLineageWorkflowRow";
+import { PassageOutlineEntries, PassageOutlineToggle } from "./passages/PassageOutline";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { openSideThread, resolveThreadOpenRoute } from "../../lib/sideChatPane";
 
@@ -509,10 +511,7 @@ export function ThreadRelationshipsPanel(props: {
     projection?.thread ??
     relationshipShells.find((thread) => thread.id === props.threadId) ??
     archivedShells?.find((thread) => thread.id === props.threadId);
-  const parentThreadId =
-    currentThread?.forkedFrom?.type === "run"
-      ? currentThread.forkedFrom.threadId
-      : currentThread?.lineage.parentThreadId;
+  const parentThreadId = currentThread ? relationshipParentThreadId(currentThread) : null;
   const parentShell = parentThreadId
     ? (relationshipShells.find((thread) => thread.id === parentThreadId) ??
       archivedShells?.find((thread) => thread.id === parentThreadId))
@@ -535,6 +534,7 @@ export function ThreadRelationshipsPanel(props: {
   const mergeErrorToastId = useRef<string | null>(null);
   const detachErrorToastId = useRef<string | null>(null);
   const [stoppingId, setStoppingId] = useState<string | null>(null);
+  const [openOutlines, setOpenOutlines] = useState<ReadonlySet<ThreadId>>(() => new Set());
   // Derive graphs after hooks to preserve their compiler cache.
   const providers = providersByEnvironment.get(props.environmentId);
   const derivedProviderEntries = deriveProviderInstanceEntries(providers ?? []);
@@ -906,6 +906,13 @@ export function ThreadRelationshipsPanel(props: {
             {threadTitle}
           </span>
         </span>
+        {edge.branch && !isParent ? (
+          <span className="shrink-0 text-2xs text-muted-foreground">
+            {edge.branch.mode === "new"
+              ? gt("New", { $context: "branch mode: fresh conversation" })
+              : gt("Continue", { $context: "branch mode: keeps the conversation history" })}
+          </span>
+        ) : null}
         {agent ? null : (
           <ArrowRightIcon className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
         )}
@@ -966,95 +973,120 @@ export function ThreadRelationshipsPanel(props: {
         />
       );
     }
+    const outlineOpen = openOutlines.has(threadId);
+    const hasOutline = !isSubagent && !isSideChat;
+    const toggleOutline = () => {
+      const next = new Set(openOutlines);
+      if (outlineOpen) next.delete(threadId);
+      else next.add(threadId);
+      setOpenOutlines(next);
+    };
     return (
-      <li key={threadId} className="group relative flex h-8 items-center rounded-lg">
-        {isMergeTarget ? (
-          <div className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}>
-            <Tooltip>
-              <TooltipTrigger
-                delay={200}
+      <Fragment key={threadId}>
+        <li className="group relative flex h-8 items-center rounded-lg">
+          {isMergeTarget ? (
+            <div className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}>
+              <Tooltip>
+                <TooltipTrigger
+                  delay={200}
+                  render={
+                    <ThreadDetailsControl
+                      size="sm"
+                      variant="ghost"
+                      part="primary"
+                      aria-label={`${threadTitle} ${threadRelationshipStatusLabel(rowStatus, m)}`}
+                      onClick={() => openThread(threadId)}
+                    />
+                  }
+                >
+                  {relationshipContent}
+                </TooltipTrigger>
+                <RelationshipPopup side="left">{relationshipTooltip}</RelationshipPopup>
+              </Tooltip>
+              <span aria-hidden="true" className={THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS} />
+              <SharedTooltipTrigger
                 render={
                   <ThreadDetailsControl
                     size="sm"
                     variant="ghost"
-                    part="primary"
-                    aria-label={`${threadTitle} ${threadRelationshipStatusLabel(rowStatus, m)}`}
-                    onClick={() => openThread(threadId)}
+                    part="secondary"
+                    aria-label={
+                      parentTitle
+                        ? gt("Merge back to {parentTitle}", { parentTitle })
+                        : gt("Merge back to source conversation")
+                    }
+                    aria-disabled={!canMerge || busyAction !== null || undefined}
+                    onClick={() => void merge()}
+                  >
+                    {busyAction === "merge" ? (
+                      <Spinner size="xs" />
+                    ) : (
+                      <PullRequestGlyph.merged className="size-3" />
+                    )}
+                  </ThreadDetailsControl>
+                }
+                label={
+                  latestMergeBackRun === null
+                    ? gt("Complete a run in this fork before merging it back")
+                    : parentTitle
+                      ? gt("Merge this conversation back into {parentTitle}", { parentTitle })
+                      : gt("Merge this conversation back into its source")
+                }
+                side="left"
+              />
+              <span className="shrink-0 border border-transparent ps-1 pe-2.5 text-2xs font-medium text-muted-foreground">
+                {threadRelationshipStatusLabel(rowStatus, m)}
+              </span>
+            </div>
+          ) : (
+            relationshipLink
+          )}
+          {canStop && agent ? (
+            <div className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
+              <SharedTooltipTrigger
+                render={
+                  <ThreadDetailsControl
+                    size="icon-xs"
+                    variant="ghost"
+                    part="icon"
+                    tone="destructive"
+                    aria-label={gt("Stop subagent {threadTitle}", { threadTitle })}
+                    disabled={stoppingId !== null}
+                    onClick={() => void stopSubagent(threadId, agent)}
                   />
                 }
+                label={
+                  <>
+                    <T>Stop subagent</T>
+                  </>
+                }
+                side="left"
               >
-                {relationshipContent}
-              </TooltipTrigger>
-              <RelationshipPopup side="left">{relationshipTooltip}</RelationshipPopup>
-            </Tooltip>
-            <span aria-hidden="true" className={THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS} />
-            <SharedTooltipTrigger
-              render={
-                <ThreadDetailsControl
-                  size="sm"
-                  variant="ghost"
-                  part="secondary"
-                  aria-label={
-                    parentTitle
-                      ? gt("Merge back to {parentTitle}", { parentTitle })
-                      : gt("Merge back to source conversation")
-                  }
-                  aria-disabled={!canMerge || busyAction !== null || undefined}
-                  onClick={() => void merge()}
-                >
-                  {busyAction === "merge" ? (
-                    <Spinner size="xs" />
-                  ) : (
-                    <PullRequestGlyph.merged className="size-3" />
-                  )}
-                </ThreadDetailsControl>
-              }
-              label={
-                latestMergeBackRun === null
-                  ? gt("Complete a run in this fork before merging it back")
-                  : parentTitle
-                    ? gt("Merge this conversation back into {parentTitle}", { parentTitle })
-                    : gt("Merge this conversation back into its source")
-              }
-              side="left"
+                {stoppingId === threadId ? (
+                  <Spinner aria-hidden size="xs" />
+                ) : (
+                  <SquareIcon aria-hidden className="size-3 fill-current" />
+                )}
+              </SharedTooltipTrigger>
+            </div>
+          ) : null}
+          {hasOutline ? (
+            <PassageOutlineToggle
+              expanded={outlineOpen}
+              title={threadTitle}
+              onToggle={toggleOutline}
             />
-            <span className="shrink-0 border border-transparent ps-1 pe-2.5 text-2xs font-medium text-muted-foreground">
-              {threadRelationshipStatusLabel(rowStatus, m)}
-            </span>
-          </div>
-        ) : (
-          relationshipLink
-        )}
-        {canStop && agent ? (
-          <div className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
-            <SharedTooltipTrigger
-              render={
-                <ThreadDetailsControl
-                  size="icon-xs"
-                  variant="ghost"
-                  part="icon"
-                  tone="destructive"
-                  aria-label={gt("Stop subagent {threadTitle}", { threadTitle })}
-                  disabled={stoppingId !== null}
-                  onClick={() => void stopSubagent(threadId, agent)}
-                />
-              }
-              label={
-                <>
-                  <T>Stop subagent</T>
-                </>
-              }
-              side="left"
-            >
-              {stoppingId === threadId ? (
-                <Spinner aria-hidden size="xs" />
-              ) : (
-                <SquareIcon aria-hidden className="size-3 fill-current" />
-              )}
-            </SharedTooltipTrigger>
-          </div>
+          ) : null}
+        </li>
+        {hasOutline && outlineOpen ? (
+          <li>
+            <PassageOutlineEntries
+              threadRef={scopeThreadRef(props.environmentId, threadId)}
+              thread={node?.thread ?? null}
+            />
+          </li>
         ) : null}
-      </li>
+      </Fragment>
     );
   };
 

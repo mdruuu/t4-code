@@ -26,6 +26,7 @@ import {
   type RunId,
   type RuntimeMode,
   type RuntimeRequestId,
+  type ThreadBranchOrigin,
   type ThreadId,
   type ThreadEnvMode,
   type UploadChatAttachment,
@@ -177,6 +178,8 @@ interface StartThreadBootstrap {
     readonly branch: string | null;
     readonly worktreePath: string | null;
     readonly createdAt: string;
+    /** Starts the thread as a `new` branch of this passage. */
+    readonly branchOrigin?: ThreadBranchOrigin;
   };
   readonly prepareWorktree?: {
     readonly requireWorktree?: boolean;
@@ -249,6 +252,8 @@ export interface ForkThreadFromRunInput extends CommandMetadata {
   readonly targetThreadId: ThreadId;
   readonly runId: RunId;
   readonly title?: string;
+  /** Makes the fork a `continue` branch of this passage of the run's response. */
+  readonly branchOrigin?: ThreadBranchOrigin;
 }
 
 export interface ForkSideChatInput extends CommandMetadata {
@@ -843,6 +848,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
         ...(context ? { context } : {}),
         attachments,
       },
+      ...(bootstrap?.branchOrigin === undefined ? {} : { branchOrigin: bootstrap.branchOrigin }),
     });
     return yield* resend ? resendAfterSocketLoss(launch) : launch;
   }
@@ -1129,6 +1135,7 @@ export const forkThreadFromRun = Effect.fn("EnvironmentCommands.forkThreadFromRu
     targetThreadId: input.targetThreadId,
     sourcePoint: { type: "run", runId: input.runId },
     ...(input.title === undefined ? {} : { title: input.title }),
+    ...(input.branchOrigin === undefined ? {} : { branchOrigin: input.branchOrigin }),
   });
 });
 

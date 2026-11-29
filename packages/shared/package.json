@@ -319,6 +319,10 @@
       "types": "./src/assistantCitations.ts",
       "import": "./src/assistantCitations.ts"
     },
+    "./passageOutline": {
+      "types": "./src/passageOutline.ts",
+      "import": "./src/passageOutline.ts"
+    },
     "./promptLinks": {
       "types": "./src/promptLinks.ts",
       "import": "./src/promptLinks.ts"

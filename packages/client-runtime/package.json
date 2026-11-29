@@ -431,6 +431,10 @@
       "types": "./src/state/threadInbox.ts",
       "default": "./src/state/threadInbox.ts"
     },
+    "./state/passage-notes": {
+      "types": "./src/state/passageNotes.ts",
+      "default": "./src/state/passageNotes.ts"
+    },
     "./state/thread-relationships": {
       "types": "./src/state/threadRelationships.ts",
       "default": "./src/state/threadRelationships.ts"

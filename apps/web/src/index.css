@@ -703,6 +703,23 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   ::highlight(t3-assistant-citation-comment) {
     background-color: color-mix(in oklab, var(--primary) 45%, transparent);
   }
+  /* Passage notes and branch sources: persistent marks, quieter than a citation reveal. */
+  ::highlight(t4-passage-note) {
+    background-color: color-mix(in oklab, oklch(0.86 0.15 92) 55%, transparent);
+    text-decoration: underline dotted color-mix(in oklab, oklch(0.62 0.14 80) 80%, transparent);
+
+    @variant dark {
+      background-color: color-mix(in oklab, oklch(0.62 0.12 85) 40%, transparent);
+    }
+  }
+  ::highlight(t4-passage-branch) {
+    text-decoration: underline solid color-mix(in oklab, var(--primary) 70%, transparent);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+  }
+  ::highlight(t4-passage-draft) {
+    background-color: color-mix(in oklab, var(--primary) 30%, transparent);
+  }
   :root {
     /* Keep the original T3 Code artwork palettes as the defaults. Built-in
        themes override them with their own pigments in the components layer. */

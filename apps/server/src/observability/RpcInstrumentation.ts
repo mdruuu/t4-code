@@ -129,6 +129,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.passageNotesList]: "passageNotes",
   [WS_METHODS.passageNotesSave]: "passageNotes",
   [WS_METHODS.passageNotesDelete]: "passageNotes",
+  [WS_METHODS.passageOutlineRead]: "passageNotes",
   [WS_METHODS.guestShareCreate]: "guest-share",
   [WS_METHODS.cloudGetRelayClientStatus]: "cloud",
   [WS_METHODS.cloudInstallRelayClient]: "cloud",

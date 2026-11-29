@@ -2481,6 +2481,7 @@ export const layerWsRpc = (
           passageNotes.list(input.threadId).pipe(Effect.map((notes) => ({ notes }))),
         [WS_METHODS.passageNotesSave]: (input) => passageNotes.save(input),
         [WS_METHODS.passageNotesDelete]: (input) => passageNotes.remove(input),
+        [WS_METHODS.passageOutlineRead]: (input) => passageNotes.outline(input.threadId),
         [WS_METHODS.scheduledTasksListWebhookDeliveries]: (input) =>
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
             Effect.andThen(scheduledTasks.listWebhookDeliveries(input)),

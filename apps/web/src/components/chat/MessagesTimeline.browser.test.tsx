@@ -2965,3 +2965,90 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
     .element(screen.getByRole("button", { name: "Open the current tab", exact: true }))
     .toBeVisible();
 });
+
+describe("MessagesTimeline passages", () => {
+  it("offers Note and Branch beside Cite, and noting sends nothing to the composer", async () => {
+    environmentQuery.data = null;
+    const onCiteAssistantText = vi.fn(() => true);
+    const text = "Persist notes beside the thread, not in the browser.";
+    await using screen = await renderTimeline(
+      [
+        message("Where should notes live?", {}, "question"),
+        message(text, { role: "assistant" }, "answer"),
+      ],
+      { onCiteAssistantText },
+    );
+    await expect.element(screen.getByText(text)).toBeVisible();
+    await userEvent.tripleClick(screen.getByText(text));
+    await expect
+      .element(page.getByRole("button", { name: "Cite selection in composer" }))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Add a private note to the selection" }).click();
+    await expect.element(page.getByText("Note to self")).toBeVisible();
+    await expect
+      .element(page.getByRole("textbox", { name: "Note" }))
+      .toHaveAttribute("placeholder", "Optional. Saved privately; nothing is sent to the agent.");
+    expect(onCiteAssistantText).not.toHaveBeenCalled();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(page.getByText("Note to self")).not.toBeInTheDocument();
+  });
+
+  it("branches with exactly the Continue and New modes", async () => {
+    environmentQuery.data = null;
+    const text = "Use a queue so retries never reorder writes.";
+    await using screen = await renderTimeline([message(text, { role: "assistant" }, "answer")], {
+      onCiteAssistantText: () => true,
+    });
+    await userEvent.tripleClick(screen.getByText(text));
+    await page.getByRole("button", { name: "Branch a new chat from the selection" }).click();
+    await expect.element(page.getByText("Branch from this passage")).toBeVisible();
+    const continueButton = page.getByRole("button", { name: "Continue", exact: true });
+    const newButton = page.getByRole("button", { name: "New", exact: true });
+    // Nothing is sent until there is a question.
+    await expect.element(continueButton).toBeDisabled();
+    await expect.element(newButton).toBeDisabled();
+    await page.getByRole("textbox", { name: "Question for the branch" }).fill("Why a queue?");
+    await expect.element(newButton).toBeEnabled();
+    // This response has no loaded run, so only a fresh branch can start from it.
+    await expect.element(continueButton).toBeDisabled();
+    await page.getByRole("button", { name: "Cancel" }).click();
+  });
+
+  it("marks a saved note's passage and reopens it from its chip", async () => {
+    const text = "First, cache the parsed config once. Then reuse it.";
+    environmentQuery.data = {
+      notes: [
+        {
+          id: "note00000001",
+          threadId: "thread-x",
+          messageId: "answer",
+          text: "cache the parsed config",
+          start: 7,
+          end: 30,
+          prefix: "First, ",
+          suffix: " once. Then reuse it.",
+          body: "check memory use",
+          revision: 1,
+          createdAt: CREATED_AT,
+          updatedAt: CREATED_AT,
+        },
+      ],
+    };
+    onTestFinished(() => {
+      environmentQuery.data = null;
+    });
+    await using screen = await renderTimeline([message(text, { role: "assistant" }, "answer")], {
+      onCiteAssistantText: () => true,
+    });
+    await expect.element(screen.getByText(text)).toBeVisible();
+    await vi.waitFor(() => {
+      const ranges = [...(CSS.highlights.get("t4-passage-note") ?? [])] as Range[];
+      expect(ranges.map((range) => range.toString())).toEqual(["cache the parsed config"]);
+    });
+    await page.getByRole("button", { name: "Open note on cache the parsed config" }).click();
+    await expect.element(page.getByText("Edit note")).toBeVisible();
+    await expect
+      .element(page.getByRole("textbox", { name: "Note" }))
+      .toHaveValue("check memory use");
+  });
+});

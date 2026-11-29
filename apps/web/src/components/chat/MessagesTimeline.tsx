@@ -77,6 +77,8 @@ import {
   resolveDisclosureRevealScrollDelta,
 } from "./timelineScrollAnchoring";
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
+import { PassageDraftHost } from "./passages/PassageDraftHost";
+import { openPassageDraft } from "./passages/passageState";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { type AssistantCitationRequest } from "./AssistantCitationSource";
 import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
@@ -1135,6 +1137,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onRespondToApproval,
     citationRequest: readyCitationRequest,
     onReplyToResponse,
+    passageMarks: onCiteAssistantText !== undefined && citationThreadRef !== null,
     listRef,
     timestampFormat,
     routeThreadKey,
@@ -1486,11 +1489,17 @@ const ConversationTimeline = memo(function ConversationTimeline({
             data-assistant-citation-viewport="true"
           >
             {onCiteAssistantText && citationThreadRef ? (
-              <AssistantSelectionToolbar
-                viewport={timelineViewportElement}
-                threadRef={citationThreadRef}
-                onCite={onCiteAssistantText}
-              />
+              <>
+                <AssistantSelectionToolbar
+                  viewport={timelineViewportElement}
+                  threadRef={citationThreadRef}
+                  onCite={onCiteAssistantText}
+                  onPassageAction={(action, citation, sourceAnchor) =>
+                    openPassageDraft(citationThreadRef, action, citation, sourceAnchor)
+                  }
+                />
+                <PassageDraftHost threadRef={citationThreadRef} />
+              </>
             ) : null}
             <LegendList<MessagesTimelineRow>
               ref={setTimelineList}

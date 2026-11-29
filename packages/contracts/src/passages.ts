@@ -83,6 +83,37 @@ export const PassageNoteDeleteInput = Schema.Struct({
 });
 export type PassageNoteDeleteInput = typeof PassageNoteDeleteInput.Type;
 
+export const PassageOutlineKind = Schema.Literals([
+  "topic",
+  "decision",
+  "definition",
+  "correction",
+  "preference",
+  "working",
+  "question",
+  "finished",
+  "error",
+]);
+export type PassageOutlineKind = typeof PassageOutlineKind.Type;
+
+/** A labelled line an assistant wrote, such as `DECISION: ...` or `[FINISHED: ...]`. */
+export const PassageOutlineEntry = Schema.Struct({
+  kind: PassageOutlineKind,
+  text: Schema.String,
+  messageId: MessageId,
+});
+export type PassageOutlineEntry = typeof PassageOutlineEntry.Type;
+
+export const PassageOutlineReadInput = Schema.Struct({ threadId: ThreadId });
+export type PassageOutlineReadInput = typeof PassageOutlineReadInput.Type;
+
+export const PassageOutlineReadResult = Schema.Struct({
+  entries: Schema.Array(PassageOutlineEntry),
+  /** Older responses or entries were left out to keep the read bounded. */
+  truncated: Schema.Boolean,
+});
+export type PassageOutlineReadResult = typeof PassageOutlineReadResult.Type;
+
 export class PassageNoteError extends Schema.TaggedError<PassageNoteError>()("PassageNoteError", {
   reason: Schema.Literals(["not_found", "conflict", "limit", "unavailable"]),
   message: Schema.String,

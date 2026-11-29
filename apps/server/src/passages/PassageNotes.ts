@@ -4,10 +4,12 @@ import {
   PassageNoteError,
   type PassageNoteDeleteInput,
   type PassageNoteSaveInput,
+  type PassageOutlineReadResult,
   type ThreadBranchOrigin,
   type ThreadId,
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { collectPassageOutline } from "@t3tools/shared/passageOutline";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -41,8 +43,15 @@ export class PassageNotes extends Context.Service<
     readonly save: (input: PassageNoteSaveInput) => Effect.Effect<PassageNote, PassageNoteError>;
     readonly remove: (input: PassageNoteDeleteInput) => Effect.Effect<void, PassageNoteError>;
     readonly overview: (threadId: ThreadId) => Effect.Effect<PassageOverview, PassageNoteError>;
+    /** Labelled lines from the thread's own recent responses, read on demand and bounded. */
+    readonly outline: (
+      threadId: ThreadId,
+    ) => Effect.Effect<PassageOutlineReadResult, PassageNoteError>;
   }
 >()("t3/passages/PassageNotes") {}
+
+const OUTLINE_RESPONSE_LIMIT = 200;
+const OUTLINE_ENTRY_LIMIT = 60;
 
 const decodeNote = Schema.decodeUnknownOption(Schema.fromJsonString(PassageNote));
 const encodeNote = Schema.encodeSync(Schema.fromJsonString(PassageNote));
@@ -185,7 +194,21 @@ const make = Effect.gen(function* () {
     };
   });
 
-  return PassageNotes.of({ list, save, remove, overview });
+  const outline = Effect.fn("PassageNotes.outline")(function* (threadId: ThreadId) {
+    yield* requireThread(threadId);
+    const { messages } = yield* projections
+      .getThreadRecords(threadId, ["messages"])
+      .pipe(Effect.mapError(unavailable));
+    const responses = messages.filter((message) => message.role === "assistant");
+    const recent = responses.slice(-OUTLINE_RESPONSE_LIMIT);
+    const result = collectPassageOutline(recent, OUTLINE_ENTRY_LIMIT);
+    return {
+      entries: result.entries,
+      truncated: result.truncated || recent.length < responses.length,
+    };
+  });
+
+  return PassageNotes.of({ list, save, remove, overview, outline });
 });
 
 export const layer = Layer.effect(PassageNotes, make);
