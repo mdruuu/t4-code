@@ -1,3 +1,9 @@
+> **T4 Code** is an unofficial fork of T3 Code, not affiliated with or endorsed by T3 Tools. It adds
+> private notes on agent answers and branching chats from any passage
+> ([guide](./docs/user/passages.md)), and installs beside T3 Code without sharing its data, command
+> or updates ([fork notes](./docs/operations/t4-fork.md)). Everything below describes upstream
+> T3 Code.
+
 <p align="center">
   <a href="https://t3.codes">
     <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />

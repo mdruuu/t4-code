@@ -1,5 +1,7 @@
 # T3 Code
 
+> **This checkout is T4 Code**, an unofficial fork. Read [docs/operations/t4-fork.md](docs/operations/t4-fork.md) first: it lists where the fork diverges and how to merge upstream. Product names, homes and bundle ids come from `packages/shared/src/appIdentity.ts`; T4 state lives in `~/.t4`. Treat `~/.t3` exactly as the rules below treat the live install: never start a server against it or write to it.
+
 T3 Code is a minimal GUI for coding agents. A Node WebSocket server wraps provider CLIs and agents (Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity, Kiro, Pi, Muse Code, fx) and serves web, desktop, and mobile clients.
 
 You can think of T3 Code as an open source "bring-your-own-subscription" alternative to apps like Claude Desktop, Codex App, Cursor Glass and Conductor.
