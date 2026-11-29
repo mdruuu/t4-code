@@ -711,6 +711,13 @@ export interface ProjectionStoreV2Shape {
   readonly getThreadTitles: (
     threadIds: ReadonlyArray<ThreadId>,
   ) => Effect.Effect<Record<ThreadId, string>, ProjectionStoreV2Error>;
+  readonly getRecentAssistantMessages: (
+    threadId: ThreadId,
+    limit: number,
+  ) => Effect.Effect<
+    ReadonlyArray<Pick<OrchestrationV2ConversationMessage, "id" | "text">>,
+    ProjectionStoreV2Error
+  >;
   /** Threads that branched from a passage of `sourceThreadId`, oldest first; deleted ones are left out. */
   readonly listBranchThreads: (
     sourceThreadId: ThreadId,
@@ -9857,6 +9864,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       return Object.fromEntries(rows.map((row) => [row.thread_id, row.title]));
     }, Effect.mapError(shellSnapshotReadError));
 
+    const getRecentAssistantMessages = Effect.fn("ProjectionStore.getRecentAssistantMessages")(
+      function* (threadId: ThreadId, limit: number) {
+        const rows = yield* sql<PayloadRow>`
+          SELECT payload_json FROM orchestration_v2_projection_messages
+          WHERE thread_id = ${threadId} AND role = 'assistant'
+          ORDER BY created_at DESC, message_id DESC
+          LIMIT ${limit}
+        `;
+        const messages = yield* decodeRows(decodeMessagePayload, threadId)(rows);
+        return messages.map(({ id, text }) => ({ id, text }));
+      },
+      Effect.mapError(shellSnapshotReadError),
+    );
+
     const listBranchThreads = Effect.fn("ProjectionStore.listBranchThreads")(function* (
       sourceThreadId: ThreadId,
     ) {
@@ -10058,6 +10079,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getSettlementCandidates: readOnReader(getSettlementCandidates),
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
       getThreadTitles: readOnReader(getThreadTitles),
+      getRecentAssistantMessages: readOnReader(getRecentAssistantMessages),
       listBranchThreads: readOnReader(listBranchThreads),
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),
       getThreadWorktreePaths: readOnReader(getThreadWorktreePaths),

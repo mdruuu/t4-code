@@ -74,7 +74,9 @@ export const PassageNoteSaveInput = Schema.Struct({
   expectedRevision: Schema.optional(NonNegativeInt),
   passage: PassageSelector,
   body: PassageNote.fields.body,
-});
+}).check(
+  Schema.makeFilter((input) => input.noteId === undefined || input.expectedRevision !== undefined),
+);
 export type PassageNoteSaveInput = typeof PassageNoteSaveInput.Type;
 
 export const PassageNoteDeleteInput = Schema.Struct({

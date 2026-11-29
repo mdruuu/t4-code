@@ -6219,7 +6219,7 @@
   "a0fd24f965eb070b": "스레드 기록을 가져올 수 없습니다.",
   "a506c135c2183ac3": "{count, plural, other {폴더 {count}개}}",
   "efc48b9736a534bc": "지금",
-  "edf393ff951b533a": "T3 Code에 오신 것을 환영합니다",
+  "ba54571c2ff72574": "T4 Code에 오신 것을 환영합니다",
   "3cc77f9daa7eeafd": [
     {
       "t": "span",
@@ -12012,7 +12012,7 @@
   "9c73aa0c2e2b4e7d": "단축키 선택",
   "300a948f90c4d75c": "뒤로",
   "2a50e229df85d553": "앞으로",
-  "8aa6404c8018ea67": "T3 Code 홈",
+  "f589c247c0d1e755": "T4 Code 홈",
   "8e9626aa27cb188a": "이슈",
   "9d2fc1003e82feb1": "사용량",
   "20283eb1dd6119f9": "{count, plural, other {첨부 파일 {count}개}}",
@@ -12964,7 +12964,7 @@
   "052445ba710d62e8": "Continue",
   "04c48878caf5ece5": "Could not save the note",
   "d88d578b455d776f": "Could not delete the note",
-  "cc6bcd2eb649cf67": "Optional. Saved privately; nothing is sent to the agent.",
+  "913585206025ae53": "Optional. Saved as a note without starting a turn.",
   "a8714da6276be27d": "Ask about this passage…",
   "2030967c3f0093ab": "Question for the branch",
   "78ff51c83ae95429": "Note to self",

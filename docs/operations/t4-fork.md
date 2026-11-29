@@ -23,6 +23,9 @@ Keep divergences inside these boundaries so upstream merges stay mechanical.
 
 Upstream merge-back is untouched; it applies to Continue branches (real forks) only.
 
+T4-specific RPCs and passage UI require a T4 server; an unmodified T3 server does not provide
+annotation storage or passage-origin metadata.
+
 ## Storage and the agent-read convention
 
 - **Branch links** live on the branch thread as `branchOrigin`: mode (`continue`/`new`), source
@@ -50,7 +53,7 @@ curl -fsSL https://vite.plus | bash   # once; provides vp and the pinned Node
 vp i
 vp run dev                            # server + web; state in ~/.t4/dev, never ~/.t3
 vp run dev --home-dir /tmp/t4-dev     # fully disposable state
-vp run dist:desktop:dmg:arm64         # unsigned macOS build in release/
+vp run dist:desktop:dmg:arm64 --build-version 0.1.13-t4.1 # unsigned build in release/
 ```
 
 Dev servers register the free `Replay (dev)` provider, which streams recorded transcripts. Use it to
@@ -79,3 +82,15 @@ live home and falls back to `~/.t4/dev`.
 5. Walk the flows once in a dev client with Replay: note, edit and delete a passage note and reload;
    Continue and New from an older answer; open the branch's source passage; branch from a branch;
    use back/forward and siblings in the outline.
+
+The automated integrated flow is `vp run scenarios scenarios/t4-passage-review.e2e.ts --target web
+--no-cache`. It uses isolated scenario state and Replay, checks passive note persistence and both
+branch modes, and captures the rendered result.
+
+On this Mac, unmodified v0.1.13 also fails the `ChatView.browser.test.tsx` right-panel shortcut test
+when the whole file runs, and two `DesktopLinuxUrlHandler.test.ts` cases that require case-sensitive
+icon filenames. These were reproduced on the baseline; don't classify other failures as inherited.
+
+The MCP tool-use guard cases are in `evals/mcp-tool-use/cases/passages.ndjson`. Validate their
+request construction with `--dry-run`; paid model-choice runs require the eval credentials described
+in `evals/mcp-tool-use/README.md`. No such credentials were configured for the initial build.

@@ -44,13 +44,8 @@ const projectionStore = Layer.mock(ProjectionStore.ProjectionStoreV2)({
           } as unknown as OrchestrationV2AppThread)
         : null,
     ),
-  getThreadRecords: () =>
-    Effect.succeed({
-      messages: [
-        { id: MessageId.make("user-1"), role: "user", text: "DECISION: users cannot declare" },
-        { id: messageId, role: "assistant", text: "TOPIC: notes\n[FINISHED: stored]" },
-      ],
-    } as never),
+  getRecentAssistantMessages: () =>
+    Effect.succeed([{ id: messageId, text: "TOPIC: notes\n[FINISHED: stored]" }]),
   listBranchThreads: (id) =>
     Effect.succeed(
       id === threadId
@@ -134,6 +129,15 @@ describe("PassageNotes", () => {
             .save({ threadId, noteId: edited.id, expectedRevision: 1, passage, body: "lost" })
             .pipe(Effect.flip);
           assert.strictEqual(stale.reason, "conflict");
+
+          const unversioned = yield* notes
+            .save({ threadId, noteId: edited.id, passage, body: "unversioned overwrite" })
+            .pipe(Effect.flip);
+          assert.strictEqual(unversioned.reason, "conflict");
+          assert.strictEqual(
+            (yield* notes.list(threadId)).find((note) => note.id === edited.id)?.body,
+            "final",
+          );
 
           yield* notes.remove({ threadId, noteId: edited.id });
           const remaining = yield* notes.list(threadId);

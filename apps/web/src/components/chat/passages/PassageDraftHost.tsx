@@ -163,7 +163,7 @@ function PassageNoteCard({
         autoFocus
         value={body}
         maxLength={NOTE_BODY_LIMIT}
-        placeholder={gt("Optional. Saved privately; nothing is sent to the agent.")}
+        placeholder={gt("Optional. Saved as a note without starting a turn.")}
         aria-label={gt("Note")}
         onChange={(event) => setBody(event.target.value)}
         onKeyDown={(event) => {

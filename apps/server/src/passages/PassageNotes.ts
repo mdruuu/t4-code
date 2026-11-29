@@ -124,11 +124,7 @@ const make = Effect.gen(function* () {
           message: "This note was deleted.",
         });
       }
-      if (
-        previous !== undefined &&
-        input.expectedRevision !== undefined &&
-        previous.revision !== input.expectedRevision
-      ) {
+      if (previous !== undefined && previous.revision !== input.expectedRevision) {
         return yield* new PassageNoteError({
           reason: "conflict",
           message: "This note changed elsewhere. Reopen it to see the latest text.",
@@ -196,11 +192,10 @@ const make = Effect.gen(function* () {
 
   const outline = Effect.fn("PassageNotes.outline")(function* (threadId: ThreadId) {
     yield* requireThread(threadId);
-    const { messages } = yield* projections
-      .getThreadRecords(threadId, ["messages"])
+    const responses = yield* projections
+      .getRecentAssistantMessages(threadId, OUTLINE_RESPONSE_LIMIT + 1)
       .pipe(Effect.mapError(unavailable));
-    const responses = messages.filter((message) => message.role === "assistant");
-    const recent = responses.slice(-OUTLINE_RESPONSE_LIMIT);
+    const recent = responses.slice(0, OUTLINE_RESPONSE_LIMIT).toReversed();
     const result = collectPassageOutline(recent, OUTLINE_ENTRY_LIMIT);
     return {
       entries: result.entries,

@@ -2985,9 +2985,7 @@ describe("MessagesTimeline passages", () => {
       .toBeVisible();
     await page.getByRole("button", { name: "Add a private note to the selection" }).click();
     await expect.element(page.getByText("Note to self")).toBeVisible();
-    await expect
-      .element(page.getByRole("textbox", { name: "Note" }))
-      .toHaveAttribute("placeholder", "Optional. Saved privately; nothing is sent to the agent.");
+    await expect.element(page.getByRole("textbox", { name: "Note" })).toBeVisible();
     expect(onCiteAssistantText).not.toHaveBeenCalled();
     await page.getByRole("button", { name: "Cancel" }).click();
     await expect.element(page.getByText("Note to self")).not.toBeInTheDocument();

@@ -123,6 +123,38 @@ it.effect("a continue branch forks through the run that produced the passage, no
     assert.equal(mismatched._tag, "OrchestratorDispatchError");
     assert.isNull(yield* orchestrator.getThreadShell(targetThreadId));
 
+    const foreignThreadId = ThreadId.make("branch-foreign-source");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("branch-foreign-create"),
+      threadId: foreignThreadId,
+      projectId: ProjectId.make("foreign-project"),
+      title: "Foreign source",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    for (const originId of [targetThreadId, ThreadId.make("missing-origin"), foreignThreadId]) {
+      const rejected = yield* orchestrator
+        .dispatch({
+          type: "thread.fork",
+          commandId: CommandId.make(`branch-invalid-origin-${originId}`),
+          sourceThreadId,
+          targetThreadId,
+          sourcePoint: { type: "run", runId: firstRunId },
+          branchOrigin: { ...branchOrigin, threadId: originId },
+          createdBy: "user",
+          creationSource: "web",
+        })
+        .pipe(Effect.flip);
+      assert.equal(rejected._tag, "OrchestratorDispatchError");
+      assert.isNull(yield* orchestrator.getThreadShell(targetThreadId));
+    }
+
     yield* orchestrator.dispatch({
       type: "thread.fork",
       commandId: CommandId.make("branch-continue"),

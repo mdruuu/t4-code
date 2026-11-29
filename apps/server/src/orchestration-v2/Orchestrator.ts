@@ -6200,6 +6200,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: "A continue branch forks from the run that produced its passage.",
       });
     }
+    if (command.branchOrigin !== undefined) {
+      const origin = yield* findThread(command.branchOrigin.threadId);
+      if (
+        origin === null ||
+        origin.deletedAt !== null ||
+        origin.projectId !== sourceProjection.thread.projectId ||
+        origin.id === command.targetThreadId
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "A continue branch needs a live source passage in the same project.",
+        });
+      }
+    }
 
     // A side chat may open during the parent's first turn; it starts from a digest instead.
     if (
