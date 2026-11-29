@@ -139,6 +139,7 @@ import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as FeedbackStore from "./feedback/FeedbackStore.ts";
+import * as PassageNotes from "./passages/PassageNotes.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
 import {
   bufferShellLiveStream,
@@ -1517,6 +1518,7 @@ export const layerWsRpc = (
         new WorkflowRequestError({ message: error.message });
       const secretRequests = yield* SecretRequests.SecretRequests;
       const feedbackStore = yield* FeedbackStore.FeedbackStore;
+      const passageNotes = yield* PassageNotes.PassageNotes;
       const guestShares = yield* GuestShareService.GuestShareService;
       const pullRequests = yield* PullRequestService.PullRequestService;
       const issues = yield* IssueService.IssueService;
@@ -2291,6 +2293,9 @@ export const layerWsRpc = (
                                     : { context: input.initialMessage.context }),
                                 },
                               }),
+                          ...(input.branchOrigin === undefined || input.reuseExistingThread === true
+                            ? {}
+                            : { branchOrigin: input.branchOrigin }),
                           createdBy: "user",
                           creationSource: input.creationSource ?? "web",
                         }),
@@ -2472,6 +2477,10 @@ export const layerWsRpc = (
             Effect.andThen(secretRequests.answer(input)),
           ),
         [WS_METHODS.agentFeedbackAnswerRequest]: (input) => feedbackStore.answer(input),
+        [WS_METHODS.passageNotesList]: (input) =>
+          passageNotes.list(input.threadId).pipe(Effect.map((notes) => ({ notes }))),
+        [WS_METHODS.passageNotesSave]: (input) => passageNotes.save(input),
+        [WS_METHODS.passageNotesDelete]: (input) => passageNotes.remove(input),
         [WS_METHODS.scheduledTasksListWebhookDeliveries]: (input) =>
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
             Effect.andThen(scheduledTasks.listWebhookDeliveries(input)),

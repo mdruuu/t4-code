@@ -4123,6 +4123,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
 
+    if (command.branchOrigin !== undefined) {
+      const source = yield* findThread(command.branchOrigin.threadId);
+      if (
+        command.branchOrigin.mode !== "new" ||
+        source === null ||
+        source.deletedAt !== null ||
+        source.projectId !== command.projectId
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `A new branch needs a live source thread in the same project; ${command.branchOrigin.threadId} is not one.`,
+        });
+      }
+    }
+
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
     const thread: OrchestrationV2AppThread = {
@@ -4146,6 +4162,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? {}
         : { delegatedFrom: command.delegatedFrom }),
       ...(command.workflowRun === undefined ? {} : { workflowRun: command.workflowRun }),
+      ...(command.branchOrigin === undefined ? {} : { branchOrigin: command.branchOrigin }),
       lineage: {
         parentThreadId: null,
         relationshipToParent: null,
@@ -6170,6 +6187,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     const sourceRun = runForSourcePoint(sourceProjection, command.sourcePoint);
+    if (
+      command.branchOrigin !== undefined &&
+      (command.sideChat === true ||
+        command.sourcePoint.type !== "run" ||
+        command.branchOrigin.mode !== "continue" ||
+        command.branchOrigin.runId !== command.sourcePoint.runId)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "A continue branch forks from the run that produced its passage.",
+      });
+    }
 
     // A side chat may open during the parent's first turn; it starts from a digest instead.
     if (
@@ -6217,6 +6247,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         targetThreadId: command.targetThreadId,
         ...(command.title === undefined ? {} : { title: command.title }),
         ...(command.sideChat ? { sideChat: true } : {}),
+        ...(command.branchOrigin === undefined ? {} : { branchOrigin: command.branchOrigin }),
         createdBy: command.createdBy,
         creationSource: command.creationSource,
         createdAt: now,
