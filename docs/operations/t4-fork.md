@@ -94,3 +94,17 @@ icon filenames. These were reproduced on the baseline; don't classify other fail
 The MCP tool-use guard cases are in `evals/mcp-tool-use/cases/passages.ndjson`. Validate their
 request construction with `--dry-run`; paid model-choice runs require the eval credentials described
 in `evals/mcp-tool-use/README.md`. No such credentials were configured for the initial build.
+
+## Initial build verification — 2026-11-29
+
+The Apple Silicon artifact `release/T4-Code-0.1.13-t4.1-arm64.dmg` was built from `1224f1a1a9`.
+Its bundle is `com.mdruuu.t4code`, version `0.1.13-t4.1`. The Replay scenario, focused passage
+regressions, affected workspace typechecks, catalog checks, lint and formatting passed. The broad
+changed-code test run passed 1,256 tests and failed only the three baseline cases described above.
+
+The final packaged launch still needs a human Keychain approval on this Mac: its backend starts,
+but the main process blocks in `SecItemCopyMatching` / `SecKeychainItemCopyContent`, and the seeded
+chat does not appear before the smoke timeout. The protected SecurityAgent dialog is unavailable
+to computer-use automation. Approve the T4 prompt manually, then rerun the packaged launch check;
+this final artifact's desktop smoke test is not yet a pass. When launching the check from a T3
+agent shell, unset `ELECTRON_RUN_AS_NODE`, `T3CODE_CLI_PATH` and `T3CODE_THREAD_ID` first.
