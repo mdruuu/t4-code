@@ -4335,3 +4335,43 @@ it.effect("replays an accepted send after the project disables the instance", ()
     }
   }).pipe(Effect.provide(Layer.mergeAll(harness.layer, layerFiles)));
 });
+
+it.effect(
+  "a new branch launches with its first message and records the passage it came from",
+  () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const source = yield* launches.launch(
+        launchInput({ command: "command:branch-source", thread: "thread:branch-source" }),
+      );
+      const branchOrigin = {
+        mode: "new" as const,
+        threadId: source.threadId,
+        runId: null,
+        messageId: MessageId.make("message:source-answer"),
+        text: "keep the cache warm",
+        start: 4,
+        end: 23,
+        prefix: "and ",
+        suffix: ".",
+      };
+      const branch = yield* launches.launch({
+        ...launchInput({
+          command: "command:branch",
+          thread: "thread:branch",
+          message: "Why keep it warm?",
+        }),
+        branchOrigin,
+      });
+      const projection = yield* threads.getThreadProjection(branch.threadId);
+      assert.deepEqual(projection.thread.branchOrigin, branchOrigin);
+      assert.isNull(projection.thread.lineage.parentThreadId);
+      assert.deepEqual(
+        projection.messages.map((message) => message.text),
+        ["Why keep it warm?"],
+      );
+    }).pipe(Effect.provide(harness.layer));
+  },
+);
