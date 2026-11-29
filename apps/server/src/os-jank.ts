@@ -1,4 +1,5 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { APP_IDENTITY } from "@t3tools/shared/appIdentity";
 import {
   buildEnvironmentCaptureCommand,
   extractEnvironmentValues,
@@ -276,7 +277,7 @@ export const expandHomePath = Effect.fn(function* (input: string) {
 export const resolveBaseDir = Effect.fn(function* (raw: string | undefined) {
   const { join, resolve } = yield* Path.Path;
   if (!raw || raw.trim().length === 0) {
-    return join(yield* HostProcess.HomeDirectory, ".t3");
+    return join(yield* HostProcess.HomeDirectory, APP_IDENTITY.homeDirectoryName);
   }
   return resolve(yield* expandHomePath(raw.trim()));
 });
