@@ -9,17 +9,16 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { T, useGT, useMessages } from "gt-react";
 import { StickyNoteIcon, Trash2Icon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { Button } from "../../ui/button";
 import { Popover, PopoverPopup } from "../../ui/popover";
 import { Textarea } from "../../ui/textarea";
 import { toastManager } from "../../ui/toast";
-import { findAssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
-import { observePassageHighlights } from "./passageHighlights";
+import { PassageBranchCard, PassageBranchOrigin } from "./PassageBranches";
+import { usePassageDraftHighlight } from "./passageHighlights";
 import {
-  citationOfPassage,
   passageNotesStore,
   usePassageDraftStore,
   usePassageNotes,
@@ -31,26 +30,10 @@ function quotePreview(text: string) {
   return flat.length <= 160 ? flat : `${flat.slice(0, 159)}…`;
 }
 
-/** Keeps the passage visibly selected while its note is being written. */
-function usePassageDraftHighlight(draft: PassageDraft) {
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- highlights the passage in the timeline DOM while the draft card is open
-  useEffect(() => {
-    const anchor = findAssistantCitationSourceAnchor(
-      document,
-      citationOfPassage(draft.threadRef, draft.passage),
-    );
-    if (anchor === null) return;
-    return observePassageHighlights({
-      source: anchor.source,
-      name: "t4-passage-draft",
-      passages: [draft.passage],
-    });
-  }, [draft]);
-}
-
 /**
- * The card for a note on a selected passage. It lives outside the selection toolbar, which closes
- * as soon as focus leaves the selection. Saving writes a file and never sends anything to the chat.
+ * The card for a note or branch on a selected passage. It lives outside the selection toolbar, which closes
+ * as soon as focus leaves the selection. Saving a note writes a file and never sends anything to
+ * the chat; a branch starts its own thread.
  */
 export function PassageDraftHost({ threadRef }: { readonly threadRef: ScopedThreadRef | null }) {
   const draft = usePassageDraftStore((store) => store.draft);
@@ -65,6 +48,7 @@ export function PassageDraftHost({ threadRef }: { readonly threadRef: ScopedThre
       : null;
   return (
     <>
+      {threadRef === null ? null : <PassageBranchOrigin threadRef={threadRef} />}
       {query.error === null ? null : (
         <div
           role="alert"
@@ -87,12 +71,16 @@ export function PassageDraftHost({ threadRef }: { readonly threadRef: ScopedThre
             width="md"
             padding="compact"
           >
-            <PassageNoteCard
-              key={activeDraft.note?.id ?? "new"}
-              draft={activeDraft}
-              onDone={close}
-              loadError={query.error}
-            />
+            {activeDraft.kind === "branch" ? (
+              <PassageBranchCard draft={activeDraft} onDone={close} />
+            ) : (
+              <PassageNoteCard
+                key={activeDraft.note?.id ?? "new"}
+                draft={activeDraft}
+                onDone={close}
+                loadError={query.error}
+              />
+            )}
           </PopoverPopup>
         </Popover>
       )}
@@ -113,7 +101,7 @@ function PassageNoteCard({
   onDone,
   loadError,
 }: {
-  readonly draft: PassageDraft;
+  readonly draft: Extract<PassageDraft, { kind: "note" }>;
   readonly onDone: () => void;
   readonly loadError: string | null;
 }) {

@@ -78,7 +78,11 @@ import {
 } from "./timelineScrollAnchoring";
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
 import { PassageDraftHost } from "./passages/PassageDraftHost";
-import { openPassageNoteDraft, usePassageNotesTarget } from "./passages/passageState";
+import {
+  openPassageBranchDraft,
+  openPassageNoteDraft,
+  usePassageNotesTarget,
+} from "./passages/passageState";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { type AssistantCitationRequest } from "./AssistantCitationSource";
 import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
@@ -506,6 +510,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const citationThreadRef = parseScopedThreadKey(routeThreadKey);
   const openPullRequest = useOpenPrLink(citationThreadRef ?? undefined);
   const passageNotesTarget = usePassageNotesTarget(citationThreadRef);
+  // Branches open as their own threads, so they appear only where this view can fork one.
+  const canBranchPassages = onForkFromRun !== undefined;
   const [minimapStripMap] = useState(() => new Map<string, HTMLSpanElement>());
   const normalizedFindQuery = findQuery.trim();
   const findActive = findExpanded;
@@ -1505,6 +1511,17 @@ const ConversationTimeline = memo(function ConversationTimeline({
                             citation,
                             sourceAnchor,
                           ),
+                        ...(canBranchPassages
+                          ? {
+                              onBranch: (citation, sourceAnchor) =>
+                                openPassageBranchDraft(
+                                  citationThreadRef,
+                                  passageNotesTarget,
+                                  citation,
+                                  sourceAnchor,
+                                ),
+                            }
+                          : {}),
                       })}
                 />
                 <PassageDraftHost threadRef={citationThreadRef} />

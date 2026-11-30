@@ -435,6 +435,10 @@
       "types": "./src/state/passageNotes.ts",
       "default": "./src/state/passageNotes.ts"
     },
+    "./state/passage-branches": {
+      "types": "./src/state/passageBranches.ts",
+      "default": "./src/state/passageBranches.ts"
+    },
     "./state/thread-relationships": {
       "types": "./src/state/threadRelationships.ts",
       "default": "./src/state/threadRelationships.ts"

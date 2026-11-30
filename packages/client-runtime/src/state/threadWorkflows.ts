@@ -9,7 +9,7 @@ import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
 import { compactionBlocksSteering } from "./composerDispatch.ts";
-import type { ThreadStructure } from "./models.ts";
+import type { ThreadStructure, ThreadStructureVisibleTurnItem } from "./models.ts";
 
 type Projection = ThreadStructure;
 type Run = Projection["runs"][number];
@@ -235,7 +235,7 @@ export function deriveThreadQueueWorkflowState(
 }
 
 export function canForkProjectedAssistantItem(input: {
-  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
+  readonly projectedItem: OrchestrationV2ProjectedTurnItem | ThreadStructureVisibleTurnItem;
   readonly capabilities?: OrchestrationV2ProviderCapabilities | undefined;
 }): boolean {
   const item = input.projectedItem.item;

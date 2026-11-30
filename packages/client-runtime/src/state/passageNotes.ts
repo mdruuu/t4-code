@@ -29,7 +29,8 @@ import {
 // has no delete or compare-and-swap: deletes leave tombstones and concurrent edits keep the last.
 const PASSAGE_NOTES_ROOT = ".t4";
 const PASSAGE_NOTES_IGNORE = `${PASSAGE_NOTES_ROOT}/.gitignore`;
-const PASSAGE_NOTES_IGNORE_CONTENTS = "# Written by T4 Code: keeps its notes out of git.\n*\n";
+const PASSAGE_NOTES_IGNORE_CONTENTS =
+  "# Written by T4 Code: keeps its notes and branch links out of git.\n*\n";
 const PASSAGE_NOTE_KIND = "t4.passage-note";
 export const PASSAGE_NOTE_MAX_COMMENT_LENGTH = 8_000;
 const READ_CONCURRENCY = 8;
@@ -204,6 +205,35 @@ export function passageNoteFilePaths(entries: ReadonlyArray<ProjectEntry>): Read
     .sort();
 }
 
+/** Writes `.t4/.gitignore` once, before T4's first file in a project; an existing one is kept. */
+export const ensureT4FolderIgnored = Effect.fn("PassageNotes.ensureIgnored")(function* (
+  cwd: string,
+) {
+  const ignore = yield* request(WS_METHODS.projectsReadFile, {
+    cwd,
+    relativePath: PASSAGE_NOTES_IGNORE,
+    allowMissing: true,
+  }).pipe(
+    Effect.mapError((error) =>
+      error._tag === "ProjectReadFileError"
+        ? new ProjectWriteFileError({
+            cwd,
+            relativePath: PASSAGE_NOTES_IGNORE,
+            failure: error.failure ?? "operation_failed",
+            cause: error,
+          })
+        : error,
+    ),
+  );
+  if (ignore.exists === false) {
+    yield* requestGuarded(WS_METHODS.projectsWriteFile, {
+      cwd,
+      relativePath: PASSAGE_NOTES_IGNORE,
+      contents: PASSAGE_NOTES_IGNORE_CONTENTS,
+    });
+  }
+});
+
 export interface PassageNotesTarget {
   /** The project's own folder, never a thread worktree, so every thread of it shares one store. */
   readonly cwd: string;
@@ -311,30 +341,7 @@ export function createPassageNoteAtoms<R, ER>(
               }),
         ),
       );
-      const ignore = yield* request(WS_METHODS.projectsReadFile, {
-        cwd: input.cwd,
-        relativePath: PASSAGE_NOTES_IGNORE,
-        allowMissing: true,
-      }).pipe(
-        Effect.mapError((error) =>
-          error._tag === "ProjectReadFileError"
-            ? new ProjectWriteFileError({
-                cwd: input.cwd,
-                relativePath: PASSAGE_NOTES_IGNORE,
-                failure: error.failure ?? "operation_failed",
-                cause: error,
-              })
-            : error,
-        ),
-      );
-      // Written once; an existing file is left byte for byte as it is.
-      if (ignore.exists === false) {
-        yield* requestGuarded(WS_METHODS.projectsWriteFile, {
-          cwd: input.cwd,
-          relativePath: PASSAGE_NOTES_IGNORE,
-          contents: PASSAGE_NOTES_IGNORE_CONTENTS,
-        });
-      }
+      yield* ensureT4FolderIgnored(input.cwd);
       return yield* requestGuarded(WS_METHODS.projectsWriteFile, {
         cwd: input.cwd,
         relativePath: input.relativePath,

@@ -6,6 +6,7 @@ import {
   type PassageNotesTarget,
   type PassageSelection,
 } from "@t3tools/client-runtime/state/passage-notes";
+import { createPassageBranchAtoms } from "@t3tools/client-runtime/state/passage-branches";
 import { create } from "zustand";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
@@ -13,6 +14,7 @@ import { useProject, useQuietThreadShell } from "../../../state/entities";
 import { useEnvironmentQuery } from "../../../state/query";
 
 export const passageNotesStore = createPassageNoteAtoms(connectionAtomRuntime);
+export const passageBranchesStore = createPassageBranchAtoms(connectionAtomRuntime);
 
 /**
  * Where a thread's notes live: its project's own folder, never the thread's worktree, so notes
@@ -40,7 +42,29 @@ export function usePassageNotes(threadRef: ScopedThreadRef | null) {
   return { target, ...query };
 }
 
-function passageOfCitation(citation: AssistantCitation): PassageSelection {
+/** Branches started from passages of this thread, for chips under their responses. */
+export function usePassageBranchChildren(threadRef: ScopedThreadRef | null) {
+  const target = usePassageNotesTarget(threadRef);
+  const query = useEnvironmentQuery(
+    threadRef === null || target === null
+      ? null
+      : passageBranchesStore.children({ environmentId: threadRef.environmentId, input: target }),
+  );
+  return { target, ...query };
+}
+
+/** The passage this thread branched from, if it is a branch. */
+export function usePassageBranchOrigin(threadRef: ScopedThreadRef | null) {
+  const target = usePassageNotesTarget(threadRef);
+  const query = useEnvironmentQuery(
+    threadRef === null || target === null
+      ? null
+      : passageBranchesStore.origin({ environmentId: threadRef.environmentId, input: target }),
+  );
+  return { target, ...query };
+}
+
+export function passageOfCitation(citation: AssistantCitation): PassageSelection {
   return {
     messageId: citation.messageId,
     text: citation.text,
@@ -58,14 +82,23 @@ export function citationOfPassage(
   return { version: 1, ...threadRef, ...passage };
 }
 
-/** The note being written for a selected passage; one at a time across timelines. */
-export interface PassageDraft {
-  readonly threadRef: ScopedThreadRef;
-  readonly target: PassageNotesTarget;
-  readonly passage: PassageSelection;
-  readonly note: PassageNote | null;
-  readonly anchor: DOMRect;
-}
+/** The note or branch being written for a selected passage; one at a time across timelines. */
+export type PassageDraft =
+  | {
+      readonly kind: "note";
+      readonly threadRef: ScopedThreadRef;
+      readonly target: PassageNotesTarget;
+      readonly passage: PassageSelection;
+      readonly note: PassageNote | null;
+      readonly anchor: DOMRect;
+    }
+  | {
+      readonly kind: "branch";
+      readonly threadRef: ScopedThreadRef;
+      readonly target: PassageNotesTarget;
+      readonly passage: PassageSelection;
+      readonly anchor: DOMRect;
+    };
 
 export const usePassageDraftStore = create<{
   readonly draft: PassageDraft | null;
@@ -85,10 +118,27 @@ export function openPassageNoteDraft(
   sourceAnchor: AssistantCitationSourceAnchor,
 ) {
   usePassageDraftStore.getState().open({
+    kind: "note",
     threadRef,
     target,
     passage: passageOfCitation(citation),
     note: null,
+    anchor: sourceAnchor.range.getBoundingClientRect(),
+  });
+}
+
+/** Opens the branch card for a passage the selection toolbar captured. */
+export function openPassageBranchDraft(
+  threadRef: ScopedThreadRef,
+  target: PassageNotesTarget,
+  citation: AssistantCitation,
+  sourceAnchor: AssistantCitationSourceAnchor,
+) {
+  usePassageDraftStore.getState().open({
+    kind: "branch",
+    threadRef,
+    target,
+    passage: passageOfCitation(citation),
     anchor: sourceAnchor.range.getBoundingClientRect(),
   });
 }

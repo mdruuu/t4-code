@@ -90,6 +90,11 @@ const passageQuery = vi.hoisted(() => ({
   error: null as string | null,
   refresh: vi.fn(),
 }));
+// Branch links read from the same project folder; children for this thread, origin when it is a branch.
+const branchQueries = vi.hoisted(() => ({
+  children: null as unknown,
+  origin: null as unknown,
+}));
 vi.mock(import("./passages/passageState"), async (original) => ({
   ...(await original()),
   usePassageNotesTarget: ((ref: ScopedThreadRef | null) =>
@@ -102,6 +107,18 @@ vi.mock(import("./passages/passageState"), async (original) => ({
       ref === null || passageNotesRoot.cwd === null
         ? null
         : { cwd: passageNotesRoot.cwd, threadId: ref.threadId },
+  })) as never,
+  usePassageBranchChildren: ((ref: ScopedThreadRef | null) => ({
+    data: branchQueries.children,
+    error: null,
+    refresh: () => {},
+    target: ref === null ? null : { cwd: "/repo", threadId: ref.threadId },
+  })) as never,
+  usePassageBranchOrigin: ((ref: ScopedThreadRef | null) => ({
+    data: branchQueries.origin,
+    error: null,
+    refresh: () => {},
+    target: ref === null ? null : { cwd: "/repo", threadId: ref.threadId },
   })) as never,
 }));
 
@@ -3006,10 +3023,9 @@ describe("MessagesTimeline passages", () => {
     await expect
       .element(page.getByRole("button", { name: "Cite selection in composer" }))
       .toBeVisible();
-    // Branching needs native server support and waits for a later milestone.
     await expect
       .element(page.getByRole("button", { name: "Branch a new chat from the selection" }))
-      .not.toBeInTheDocument();
+      .toBeVisible();
     await page.getByRole("button", { name: "Add a private note to the selection" }).click();
     await expect.element(page.getByText("Note to self")).toBeVisible();
     await expect.element(page.getByRole("textbox", { name: "Note" })).toBeVisible();
@@ -3092,6 +3108,91 @@ describe("MessagesTimeline passages", () => {
       await expect.element(page.getByRole("button", { name: "Delete" })).toBeVisible();
     },
   );
+
+  it("opens a branch card whose Continue waits for a finished response, and New stays available", async () => {
+    passageQuery.data = null;
+    const onCiteAssistantText = vi.fn(() => true);
+    const text = "Branch from this answer without loading its run.";
+    await using screen = await renderTimeline([message(text, { role: "assistant" }, "answer")], {
+      onCiteAssistantText,
+    });
+    await userEvent.tripleClick(screen.getByText(text));
+    await page.getByRole("button", { name: "Branch a new chat from the selection" }).click();
+    await expect.element(page.getByText("Branch from this passage")).toBeVisible();
+    await userEvent.type(page.getByRole("textbox", { name: "Question for the branch" }), "Why?");
+    // This answer has no projected run in the timeline, so there is no native fork point.
+    await expect.element(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+    await expect.element(page.getByText(/Continue needs a finished response/)).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "New", exact: true })).toBeEnabled();
+    expect(onCiteAssistantText).not.toHaveBeenCalled();
+  });
+
+  it("offers no Branch where the view cannot fork, such as an embedded chat", async () => {
+    passageQuery.data = null;
+    const text = "Embedded chats keep notes but do not branch.";
+    const { onForkFromRun: _embeddedCannotFork, ...props } = baseProps();
+    await using screen = await renderElement(
+      <MessagesTimeline
+        {...props}
+        timelineEntries={[message(text, { role: "assistant" }, "answer")] as Entry[]}
+        onCiteAssistantText={() => true}
+      />,
+    );
+    await userEvent.tripleClick(screen.getByText(text));
+    await expect
+      .element(page.getByRole("button", { name: "Add a private note to the selection" }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Branch a new chat from the selection" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("marks a passage that started a branch and links each way after a reload", async () => {
+    const text = "First, cache the parsed config once. Then reuse it.";
+    const record = {
+      kind: "t4.passage-branch",
+      version: 1,
+      mode: "continue",
+      environmentId: "environment-local",
+      parentThreadId: "source-thread",
+      childThreadId: "branch-thread",
+      anchor: {
+        messageId: "answer",
+        quote: "cache the parsed config",
+        start: 7,
+        end: 30,
+        prefix: "First, ",
+        suffix: " once. Then reuse it.",
+      },
+      forkedFrom: { threadId: "source-thread", runId: "run-1" },
+      createdAt: CREATED_AT,
+    };
+    branchQueries.children = { branches: [record] };
+    branchQueries.origin = { branch: { ...record, parentThreadId: "grand-source" }, linked: false };
+    onTestFinished(() => {
+      branchQueries.children = null;
+      branchQueries.origin = null;
+    });
+    await using _screen = await renderTimeline([message(text, { role: "assistant" }, "answer")], {
+      onCiteAssistantText: () => true,
+    });
+    await vi.waitFor(() => {
+      const ranges = [...(CSS.highlights.get("t4-passage-branch") ?? [])] as Range[];
+      expect(ranges.map((range) => range.toString())).toEqual(["cache the parsed config"]);
+    });
+    const chip = page.getByRole("link", { name: "Open branch cache the parsed config" });
+    await expect.element(chip).toHaveAttribute("href", "/environment-local/branch-thread");
+    // This thread is itself a branch whose source never got its pointer: it says so and repairs.
+    const source = page.getByRole("link", { name: /^Go to the source passage/ });
+    await expect
+      .element(source)
+      .toHaveAttribute(
+        "href",
+        expect.stringMatching(/^\/environment-local\/grand-source#assistant-citation=/),
+      );
+    await expect.element(page.getByText("The source does not list this branch yet.")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Repair link" })).toBeVisible();
+  });
 
   it("shows one note read error with retry and prevents a misleading save", async () => {
     passageQuery.error = "The notes directory could not be read.";

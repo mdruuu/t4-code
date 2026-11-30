@@ -4,7 +4,7 @@ import { expect } from "e2e";
 import { test, WEB } from "./t3.ts";
 
 test(
-  "Passage notes persist in the project folder without starting a turn",
+  "Passage notes persist without a turn, and a passage branch links both ways",
   WEB,
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("passage-review");
@@ -66,7 +66,7 @@ test(
       browser.evaluate(() => document.querySelectorAll("[data-assistant-citation-source]").length);
 
     await selectResponse();
-    await expect(screen.getByRole("button", "Branch a new chat from the selection")).toHaveCount(0);
+    await expect(screen.getByRole("button", "Branch a new chat from the selection")).toBeVisible();
     await screen.getByRole("button", "Add a private note to the selection").tap();
     await screen.getByRole("textbox", "Note").fill("Check this assumption");
     await screen.getByRole("button", "Save note").tap();
@@ -93,5 +93,22 @@ test(
     await expect(note).toHaveCount(0);
     await t3.open(parent);
     await expect(note).toHaveCount(0);
+
+    // A New branch is an ordinary thread linked both ways through files in the project folder.
+    await expect(screen.getByText("second fixture turn complete", { exact: false })).toBeVisible();
+    await selectResponse();
+    await screen.getByRole("button", "Branch a new chat from the selection").tap();
+    await screen.getByRole("textbox", "Question for the branch").fill("Why this order?");
+    await screen.getByRole("button", "New").tap();
+    const source = screen.getByRole("link", /^Go to the source passage/);
+    await expect(source).toBeVisible();
+    await app.screenshot("new-branch-links-to-source");
+    await source.tap();
+    const chip = screen.getByRole("link", /^Open branch /);
+    await expect(chip).toBeVisible();
+    expect(await responseCount()).toBe(2);
+    await t3.open(parent);
+    await expect(chip).toBeVisible();
+    await app.screenshot("source-lists-branch");
   },
 );

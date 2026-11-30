@@ -1,8 +1,14 @@
 import type { PassageSelection } from "@t3tools/client-runtime/state/passage-notes";
 
-import { resolveAssistantCitationRange } from "~/lib/assistantTextSelection";
+import { useEffect } from "react";
 
-export type PassageHighlightName = "t4-passage-note" | "t4-passage-draft";
+import {
+  findAssistantCitationSourceAnchor,
+  resolveAssistantCitationRange,
+} from "~/lib/assistantTextSelection";
+import { citationOfPassage, type PassageDraft } from "./passageState";
+
+export type PassageHighlightName = "t4-passage-note" | "t4-passage-branch" | "t4-passage-draft";
 
 function highlightRegistry() {
   return typeof CSS !== "undefined" && typeof Highlight !== "undefined" ? CSS.highlights : null;
@@ -76,4 +82,21 @@ export function passageAtPoint<T extends { range: Range }>(
     }
   }
   return null;
+}
+
+/** Keeps the passage visibly selected while its note or branch card is open. */
+export function usePassageDraftHighlight(draft: PassageDraft) {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- highlights the passage in the timeline DOM while the draft card is open
+  useEffect(() => {
+    const anchor = findAssistantCitationSourceAnchor(
+      document,
+      citationOfPassage(draft.threadRef, draft.passage),
+    );
+    if (anchor === null) return;
+    return observePassageHighlights({
+      source: anchor.source,
+      name: "t4-passage-draft",
+      passages: [draft.passage],
+    });
+  }, [draft]);
 }

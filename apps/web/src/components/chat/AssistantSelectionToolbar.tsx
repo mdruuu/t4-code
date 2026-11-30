@@ -5,7 +5,7 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { QuoteIcon, StickyNoteIcon } from "lucide-react";
+import { GitBranchIcon, QuoteIcon, StickyNoteIcon } from "lucide-react";
 import {
   use,
   useEffect,
@@ -33,12 +33,15 @@ export function AssistantSelectionToolbar({
   threadRef,
   onCite,
   onNote,
+  onBranch,
 }: {
   viewport: HTMLElement | null;
   threadRef: ScopedThreadRef;
   onCite: (citation: AssistantCitation, sourceAnchor: AssistantCitationSourceAnchor) => boolean;
   /** Passage notes; absent shows only Cite, as in the guest view. */
   onNote?: (citation: AssistantCitation, sourceAnchor: AssistantCitationSourceAnchor) => void;
+  /** Branching a new thread from the passage; absent where branches cannot be recorded. */
+  onBranch?: (citation: AssistantCitation, sourceAnchor: AssistantCitationSourceAnchor) => void;
 }) {
   const [selection, setSelection] = useState<{
     citation: AssistantCitation;
@@ -209,6 +212,12 @@ export function AssistantSelectionToolbar({
     window.getSelection()?.removeAllRanges();
     dismiss();
   };
+  const branch = () => {
+    if (tooLong || !onBranch) return;
+    onBranch(selection.citation, selection.sourceAnchor);
+    window.getSelection()?.removeAllRanges();
+    dismiss();
+  };
   const onActionKeyDown = (event: ReactKeyboardEvent) => {
     event.stopPropagation();
     if (event.key === "Escape" && !event.nativeEvent.isComposing) {
@@ -252,6 +261,20 @@ export function AssistantSelectionToolbar({
         >
           <StickyNoteIcon aria-hidden="true" className="size-3.5" />
           {gt("Note", { $context: "verb, button that adds a private note to the selected text" })}
+        </Button>
+      ) : null}
+      {onBranch && !tooLong ? (
+        <Button
+          type="button"
+          size="xs"
+          variant="glass"
+          aria-label={gt("Branch a new chat from the selection")}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={branch}
+          onKeyDown={onActionKeyDown}
+        >
+          <GitBranchIcon aria-hidden="true" className="size-3.5" />
+          {gt("Branch", { $context: "verb, button that starts a new chat from the selected text" })}
         </Button>
       ) : null}
     </div>,

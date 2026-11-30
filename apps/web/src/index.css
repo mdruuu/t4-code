@@ -712,6 +712,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
       background-color: color-mix(in oklab, oklch(0.62 0.12 85) 40%, transparent);
     }
   }
+  /* Passages a branch started from: an underline, so a note's mark still shows beneath it. */
+  ::highlight(t4-passage-branch) {
+    text-decoration: underline solid color-mix(in oklab, var(--primary) 75%, transparent);
+  }
   ::highlight(t4-passage-draft) {
     background-color: color-mix(in oklab, var(--primary) 30%, transparent);
   }

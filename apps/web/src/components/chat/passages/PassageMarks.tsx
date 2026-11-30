@@ -11,7 +11,8 @@ import { useEffect, useRef, useState } from "react";
 import { resolveAssistantCitationRange } from "~/lib/assistantTextSelection";
 import { Button } from "../../ui/button";
 import { observePassageHighlights, passageAtPoint } from "./passageHighlights";
-import { usePassageDraftStore, usePassageNotes } from "./passageState";
+import { PassageBranchChips } from "./PassageBranches";
+import { usePassageBranchChildren, usePassageDraftStore, usePassageNotes } from "./passageState";
 
 const EMPTY_NOTES: ReadonlyArray<PassageNote> = [];
 
@@ -21,8 +22,8 @@ function preview(text: string, limit = 48) {
 }
 
 /**
- * The notes of one response: marks on its text and chips under it. Marks are CSS highlights over
- * the rendered text, so the response itself is never changed.
+ * The notes and branches of one response: marks on its text and chips under it. Marks are CSS
+ * highlights over the rendered text, so the response itself is never changed.
  */
 export function PassageMarks({
   threadRef,
@@ -40,6 +41,10 @@ export function PassageMarks({
   // The list keeps its identity while unchanged, so the effects below run only on real edits.
   const threadNotes = query.data?.notes ?? EMPTY_NOTES;
   const notes = threadNotes.filter((note) => note.anchor.messageId === messageId);
+  const branchCount =
+    usePassageBranchChildren(threadRef).data?.branches.filter(
+      (branch) => branch.anchor.messageId === messageId,
+    ).length ?? 0;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- finds the rendered response beside this row once it mounts; the source element is owned by AssistantCitationSource
   useEffect(() => {
@@ -74,6 +79,7 @@ export function PassageMarks({
       const note = hit ? passages.get(hit.passage) : undefined;
       if (!hit || !note) return;
       openDraft({
+        kind: "note",
         threadRef: { environmentId, threadId },
         target: { cwd, threadId },
         passage: hit.passage,
@@ -93,6 +99,7 @@ export function PassageMarks({
     const passage = passageOfNote(note);
     const range = source === null ? null : resolveAssistantCitationRange(source, passage);
     openDraft({
+      kind: "note",
       threadRef,
       target,
       passage,
@@ -105,8 +112,9 @@ export function PassageMarks({
     <div
       ref={containerRef}
       data-passage-marks={messageId}
-      className={notes.length === 0 ? "hidden" : "mt-1 flex flex-wrap gap-1"}
+      className={notes.length + branchCount === 0 ? "hidden" : "mt-1 flex flex-wrap gap-1"}
     >
+      <PassageBranchChips threadRef={threadRef} messageId={messageId} source={source} />
       {notes.map((note) => (
         <Button
           key={note.id}
