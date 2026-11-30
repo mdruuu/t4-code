@@ -5,7 +5,8 @@ It is not affiliated with, endorsed by, or maintained by T3 Tools.
 
 T4 runs no backend of its own. It pairs with the official T3 Code server you already run, so your
 existing chats, agents, statuses and settings stay in T3 and native T3 keeps doing every chat and
-agent operation. T4 adds passage notes and passage branches on top. The source starts from
+agent operation. T4 adds passage notes, passage branches, and an outline with reading navigation on
+top. The source starts from
 upstream **v0.1.13** and has been exercised against the official **v0.1.9** server.
 
 ## Run it
@@ -18,14 +19,16 @@ vp run t4                 # http://localhost:5733, with hot reload
 vp run t4 --port 5800     # if 5733 is taken
 ```
 
-This starts only the web client. Then pair it with T3 Code:
+This starts only the web client. Then pair it with T3 Code once:
 
-1. In T3 Code, open **Settings → Sharing & access** and create a pairing link.
-2. Open `http://localhost:5733/pair?host=<backend URL>#token=<token>` with the link's backend URL
-   and token (for the desktop app the backend URL is usually `http://127.0.0.1:3773`), and confirm
-   **Add backend**. You can also choose **Add backend** in T4 and enter the same details.
+1. Get a pairing link from T3 Code: **Settings → Sharing & access** in the app, or `t3 pair` in a
+   terminal. It looks like `http://127.0.0.1:3773/pair#token=…`.
+2. Open `http://localhost:5733`. On the first screen choose **Add pairing link** (later:
+   **Settings → Environments → Add environment**), paste the whole link into **Host**, and choose
+   **Add environment**. T4 fills in the host and code from the link.
 
-Pairing is per browser and per origin, so keep using the same URL. Nothing is baked into the build.
+Opening `http://localhost:5733/pair?host=<backend URL>#token=<token>` also works. Pairing is per
+browser and per origin, so keep using the same URL. Nothing is baked into the build.
 
 ## Passage notes
 
@@ -38,17 +41,35 @@ keeps the folder out of git; the project's own `.gitignore` is never touched. Se
 
 ## Passage branches
 
-Choose **Branch** on a selection to ask a follow-up in a new chat. **Continue** forks the
-conversation natively at the answer you selected from, so later turns stay out; **New** starts a
+Choose **Branch** on a selection to ask a follow-up in a new chat. **Continue** uses T3's own fork
+at the answer you selected from, so later turns stay out; **New** starts a
 fresh chat that carries only the quote. Either way the branch is an ordinary T3 thread whose first
 message is the quote and your question. The source answer shows a chip for each branch, and the
 branch links back to the exact passage, including branches of branches. The links are files beside
 the notes, under `.t4/branches/`.
 
-## Not in this version
+## Outline and reading navigation
 
-The branch outline and its navigation (breadcrumbs, siblings, back/forward) are not available yet.
-The earlier standalone build, with its own server, is preserved on the `t4-code` branch.
+- A branch shows its path from the first chat above its timeline. Each earlier chat in the path
+  returns to the passage that led onward; arrows step between branches of the same passage.
+- **Lineage** in the details panel lists a chat's passage source and branches beside T3's own
+  forks, subagents and side chats, with T3's statuses and archived and hidden filters.
+- Agents can mark answers with lines such as `TOPIC:`, `DECISION:`, `DEFINITION:`, `CORRECTION:`,
+  `PREFERENCE:` or `[WORKING: …]`, `[QUESTION: …]`, `[FINISHED: …]`, `[ERROR: …]`. **Outline** lists
+  them for the open chat, and each related chat can show its own; a click lands on that line.
+- Back and forward arrows in the chat header move between the chats you read in this tab and
+  reopen each where you left it.
+
+Reading an outline never sends anything or starts a turn. See the
+[passages guide](docs/user/passages.md).
+
+## Limits
+
+- Back and forward history lives in the open tab; reloading starts it again.
+- An outline covers the turns the chat has loaded. **Load earlier** pages older history in.
+- T4 has no tool for agents to read notes and branch links; they use ordinary file reads.
+- Only the web client is supported. The earlier standalone build, with its own server, is preserved
+  on the `t4-code` branch.
 
 ## Development and upstream updates
 

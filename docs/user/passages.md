@@ -57,7 +57,8 @@ Agents read notes with their usual file tools; nothing is added to their prompt.
 on thread `$T3CODE_THREAD_ID` finds its notes under `.t4/notes/` in the project's registered folder.
 Use the project folder shown in T3, which can differ from the thread's worktree. For example:
 `ls <project folder>/.t4/notes/` and `cat <project folder>/.t4/notes/<thread folder>/*.json`.
-A branch's `origin.json` (below) tells it which chat and passage it came from.
+A branch's `origin.json` (below) tells it which chat and passage it came from. To have your
+answers outlined, ask the agent to start key lines with the labels under [Outline](#outline).
 
 ## Branching a chat from a passage
 
@@ -105,7 +106,47 @@ Thread ids are encoded as for notes. `origin.json` names both chats, whether it 
 (`forkedFrom`). It never changes after the branch is created. A `children` file only points to the
 branch's `origin.json`.
 
-## Not available yet
+## Finding your way between branches
 
-The branch outline and its navigation (breadcrumbs, siblings, back and forward) are not part of
-this version.
+- **Path.** A branch shows its path from the first chat above its timeline: `First chat › Next ›
+  source · “quote”`. Choosing an earlier chat opens it at the passage that led onward. A chat that
+  was forked with T3's own **Fork** button appears in the path too, and opens at its saved place.
+- **Other branches of the passage.** When a passage has several branches, `‹ 2 of 3 ›` steps
+  between them, oldest first. A deleted branch stays counted but cannot be opened.
+- **Lineage.** This section of the details panel lists the chat this one came from and the branches
+  started here, next to T3's forks, subagents and side chats. The source opens at the passage; statuses are
+  T3's own. When **Continue** used an answer this chat inherited, T3 records the older chat as the
+  fork's source: it stays listed with its merge-back button, and the path follows the chat you were
+  reading.
+- **Back and forward.** The arrows at the left of the chat header move between the chats you read
+  in this tab, skipping settings and pairing pages, and reopen each chat where you left it. The
+  history starts again when you reload.
+- If a link file cannot be read, is invalid or points in a circle, the path says so where it stops
+  instead of guessing. Use **Retry** after fixing access to the folder.
+
+## Outline
+
+Agents can mark lines of their answers so a long chat reads as a list of headings. A line that
+starts with one of these labels, or a label in square brackets anywhere, becomes an outline entry:
+
+```
+TOPIC: Cache design
+DECISION: key the cache by tenant
+DEFINITION: a tenant is one billing account
+CORRECTION: the limit is per tenant, not per user
+PREFERENCE: keep the cache in memory
+[WORKING: drafting]  [QUESTION: which store?]  [FINISHED: plan ready]  [ERROR: tests failed]
+```
+
+- **Outline** in the details panel lists the open chat's entries. Each chat under **Lineage** has
+  its own outline; it is read only when you open it. Choosing an entry opens the
+  answer with that line highlighted.
+- Only answers and messages the agent sent count, never your messages, quoted lines or code blocks.
+  Of the bracketed progress labels, an answer keeps only its last one. A label repeated within one
+  answer is listed once.
+- A **Continue** branch lists only its own answers; the history it continued from is listed under
+  the chat it came from.
+- An outline covers the turns the chat has loaded. When older turns exist, the outline says so and
+  **Load earlier** brings them in.
+- Reading an outline sends nothing and starts no turn. The labels are text; a chat's status is
+  always T3's own.

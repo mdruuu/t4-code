@@ -25,18 +25,22 @@ unchanged; T3 Code's name and marks belong to its owners (see [TRADEMARK.md](../
 
 ## Where the fork diverges
 
-| Area             | What changed                                                                                                                                                                                                                                                                                                                                                                | Why                                                                                                                                                                                          |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Launcher         | [`scripts/t4-client.ts`](../../scripts/t4-client.ts) (`vp run t4`) runs only the web dev server as a hosted static app on `http://localhost:<port>`.                                                                                                                                                                                                                        | One command, no backend. Hosted static mode keys off the page origin, so the launcher sets `VITE_HOSTED_APP_URL` to the exact served origin and strips any `VITE_HTTP_URL` / `VITE_WS_URL`.  |
-| Passage notes    | [`packages/client-runtime/src/state/passageNotes.ts`](../../packages/client-runtime/src/state/passageNotes.ts) (store and file format) and [`apps/web/src/components/chat/passages/`](../../apps/web/src/components/chat/passages) (UI).                                                                                                                                    | One owner for notes. Integration points are the Note button in the selection toolbar, the draft host in the timeline, and the marks row under assistant answers.                             |
-| Passage branches | [`packages/client-runtime/src/state/passageBranches.ts`](../../packages/client-runtime/src/state/passageBranches.ts) (link files and lookups), [`usePassageBranch.ts`](../../apps/web/src/components/chat/passages/usePassageBranch.ts) (creation) and [`PassageBranches.tsx`](../../apps/web/src/components/chat/passages/PassageBranches.tsx) (card, chips, origin line). | Branches are native threads; only the passage link is T4's, kept in files beside notes. Integration points are the Branch button in the selection toolbar, the draft host and the marks row. |
-| Identity         | [`packages/shared/src/appIdentity.ts`](../../packages/shared/src/appIdentity.ts) names the product, bundle id, `~/.t4` home, `t4` command and update-feed variable; web, desktop and dev runner read it. Icons in `assets/*` carry a T4 mark.                                                                                                                               | A T4 build or dev server never shares data, identity or an update feed with an installed T3 Code. Wire protocols, `@t3tools/*` packages and `T3CODE_*` server variables stay upstream's.     |
+| Area                   | What changed                                                                                                                                                                                                                                                                                                                                                                                                                                  | Why                                                                                                                                                                                                                                              |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Launcher               | [`scripts/t4-client.ts`](../../scripts/t4-client.ts) (`vp run t4`) runs only the web dev server as a hosted static app on `http://localhost:<port>`.                                                                                                                                                                                                                                                                                          | One command, no backend. Hosted static mode keys off the page origin, so the launcher sets `VITE_HOSTED_APP_URL` to the exact served origin and strips any `VITE_HTTP_URL` / `VITE_WS_URL`.                                                      |
+| Passage notes          | [`packages/client-runtime/src/state/passageNotes.ts`](../../packages/client-runtime/src/state/passageNotes.ts) (store and file format) and [`apps/web/src/components/chat/passages/`](../../apps/web/src/components/chat/passages) (UI).                                                                                                                                                                                                      | One owner for notes. Integration points are the Note button in the selection toolbar, the draft host in the timeline, and the marks row under assistant answers.                                                                                 |
+| Passage branches       | [`packages/client-runtime/src/state/passageBranches.ts`](../../packages/client-runtime/src/state/passageBranches.ts) (link files and lookups), [`usePassageBranch.ts`](../../apps/web/src/components/chat/passages/usePassageBranch.ts) (creation) and [`PassageBranches.tsx`](../../apps/web/src/components/chat/passages/PassageBranches.tsx) (card, chips, origin line).                                                                   | Branches are native threads; only the passage link is T4's, kept in files beside notes. Integration points are the Branch button in the selection toolbar, the draft host and the marks row.                                                     |
+| Outline and navigation | [`passageOutline.ts`](../../packages/client-runtime/src/state/passageOutline.ts) (label parser), `passageBranches.ts` (path steps, siblings, Related overlay), [`PassageNavigation.tsx`](../../apps/web/src/components/chat/passages/PassageNavigation.tsx), [`PassageOutline.tsx`](../../apps/web/src/components/chat/passages/PassageOutline.tsx) and [`readingHistory.ts`](../../apps/web/src/components/chat/passages/readingHistory.ts). | Derived in the client from link files and loaded thread items; nothing new is stored. Integration points are the origin line, `ThreadRelationshipsPanel` (overlay, outline toggle, current-chat outline row) and the chat header's Back/Forward. |
+| Identity               | [`packages/shared/src/appIdentity.ts`](../../packages/shared/src/appIdentity.ts) names the product, bundle id, `~/.t4` home, `t4` command and update-feed variable; web, desktop and dev runner read it. Icons in `assets/*` carry a T4 mark.                                                                                                                                                                                                 | A T4 build or dev server never shares data, identity or an update feed with an installed T3 Code. Wire protocols, `@t3tools/*` packages and `T3CODE_*` server variables stay upstream's.                                                         |
 
 ## Pairing
 
 `vp run t4` serves `http://localhost:5733` (`--port` overrides; Vite uses a strict port, so a busy
-port fails instead of moving, which would break the origin match). Open the T3 pairing link as
-`http://localhost:<port>/pair?host=<backend URL>#token=<token>` and confirm **Add backend**; T4 then
+port fails instead of moving, which would break the origin match). The stock first-run screen's
+**Add pairing link** opens **Settings → Environments**; **Add environment** accepts the whole T3
+pairing link (`http://<host>:<port>/pair#token=…`) in its Host field and splits it with the native
+parser, so no T4 affordance is needed. Opening
+`http://localhost:<port>/pair?host=<backend URL>#token=<token>` reaches the same flow. T4 then
 holds a bearer/DPoP session to that backend like any hosted client. `vp run dev:web --port
 <backendPort>` (Vite proxying to a backend) also works but is not the supported path. Setting
 `VITE_DEV_SERVER_URL` on a packaged desktop app does not attach to a running T3; it changes the
@@ -111,14 +115,33 @@ the passage, so T4 writes it with the same file methods as notes:
 - Branch appears wherever citations and the project folder are available, including embedded chats;
   Continue checks the response's own native capabilities independently of the view's fork button.
 
+## Outline and navigation
+
+- **Path:** the origin line walks one `origin.json` per ancestor, nearest first, then the native
+  parent (`forkedFrom` run owner or lineage parent) when a thread has no origin. An origin wins
+  over native lineage because a Continue's native parent is the run owner, not the viewed thread.
+  The walk stops visibly at an unreadable or invalid file, a repeated thread, or a fixed depth, so
+  a bad file cannot start an endless chain of reads. Ancestors return through the citation route.
+- **Siblings:** branches in the parent's `children/` whose anchor is in the same response and
+  overlaps (or quotes the same text), ordered by `createdAt` then child id.
+- **Related threads:** passage links join `deriveThreadRelationshipGraph`'s result as client-only
+  edges (`overlayPassageBranchRelationships`); wire shells are never altered. A link native lineage
+  already has gains only its passage. When a Continue's native owner differs from the passage
+  source, the owner's row keeps its merge-back control but is shown as the fork source, and the
+  passage source is the parent row. Rows then go through the native title lookup, archived
+  snapshots and hidden filters unchanged, so a deleted branch drops out exactly as a native fork does.
+- **Outline:** read from `timelineVisibleTurnItemsAtom` items. The quiet thread structure omits
+  assistant `text`, so it cannot feed the parser. A related chat's outline subscribes to its detail
+  only while expanded (as opening any thread does; no visit, no run) and pages with the native
+  `loadEarlierHistory`. Entries carry a citation selector computed over an approximation of the
+  rendered text, so native citation matching lands on the exact line; when context differs, the
+  quote alone still matches if it is unique in that response.
+- **Back/Forward:** a per-tab, in-memory list of thread routes. Browser history also holds settings,
+  pairing and citation-hash entries, so it is not reused. Positions come from the timeline's own
+  remembered scroll positions.
+
 ## Deferred
 
-These standalone features are not on this branch yet:
-
-- **Branch outline and navigation** (breadcrumbs, back/forward, siblings, the `TOPIC:`/`DECISION:`
-  outline). The next milestone builds it from the branch link files above, walking `origin.json`
-  upward for breadcrumbs and `children/` for siblings; outline parsing must run client-side from
-  thread projections.
 - **Agent tool for passages.** Agents use file reads for now; any tool must live outside the
   official server.
 
@@ -153,14 +176,26 @@ reload, edit and delete a note. For branches, give the source two turns and sele
 Continue must hand the agent only runs up to that one, New must send only the quote and question,
 and both must survive a reload with a chip on the source and a back link that lands on the passage.
 Make the source's `children` folder read-only to check the pointer-failure path, then **Repair link**
-after restoring it; the thread count must not change. Check that the thread's message and run counts (`thread show
---json`) do not change when notes change, that the note file matches the selection, that `git
-status` stays clean and that the project's `.gitignore` is byte-identical.
+after restoring it; the thread count must not change. Check that the thread's message and run
+counts (`thread show --json`) do not change when notes change, that the note file matches the
+selection, that `git status` stays clean and that the project's `.gitignore` is byte-identical.
+
+For outline and navigation, give the mock agent a reply with labels
+(`T3_ACP_PROMPT_RESPONSE_TEXT`, including a bolded label, a repeated label and a quoted label) and
+build a parent with two answers, New and Continue branches of one passage, a branch of the Continue
+branch, a native **Fork**, and a branch of that fork. Check the path after a reload, that each
+ancestor lands on its passage, `‹ 2 of 2 ›` siblings, outline entries landing on the second answer,
+a related outline opening on demand, Back/Forward restoring a scrolled thread, and **Load earlier**
+on a thread past the snapshot's recent turns (about 30 turns on v0.1.9). Corrupt, `chmod 000` and
+looping `origin.json` files must each stop the path with a notice. Delete and archive branches with
+T3's own menu. Record `thread show --json` run ordinals and the mock's prompt count before reading;
+they must not change.
 
 Focused automated checks:
 
-- `vp test run packages/client-runtime/src/state/passageNotes.test.ts packages/client-runtime/src/state/passageBranches.test.ts scripts/t4-client.test.ts`
+- `vp test run packages/client-runtime/src/state/passageNotes.test.ts packages/client-runtime/src/state/passageBranches.test.ts packages/client-runtime/src/state/passageOutline.test.ts scripts/t4-client.test.ts`
 - `vp test run apps/web/src/components/chat/MessagesTimeline.browser.test.tsx -t passages`
+- `vp test run apps/web/src/components/chat/ThreadRelationshipsControl.browser.test.tsx apps/web/src/components/chat/passages/readingHistory.logic.test.ts`
 - `vp run scenarios scenarios/t4-passage-review.e2e.ts --target web --no-cache` (repo dev server
   with Replay; it uses upstream server code, so it is not by itself proof of stock compatibility)
 - `vp run check:changed` before committing
@@ -173,7 +208,9 @@ Focused automated checks:
    should read `APP_IDENTITY` instead.
 3. Re-check the hosted static pairing path (`hostedPairing.ts`, the root route's auth gate and
    `connection/platform.ts`), the three project file methods notes and branches depend on, and
-   `thread.fork` from a run plus `orchestration.launchThread` for branches.
+   `thread.fork` from a run plus `orchestration.launchThread` for branches. If upstream changes
+   `ThreadRelationshipsControl.tsx`, `ChatHeader.tsx` or the timeline's visible-items atoms, re-apply
+   the small passage seams there.
 4. Run the focused checks above and repeat the stock walk against the oldest T3 server you still
    use. If an official server lacks a method T4 needs, record the exact method here instead of
    adding a compatibility layer.
