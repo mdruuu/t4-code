@@ -4,7 +4,7 @@ import { expect } from "e2e";
 import { test, WEB } from "./t3.ts";
 
 test(
-  "Passage notes persist without turns and Continue/New keep their intended history",
+  "Passage notes persist in the project folder without starting a turn",
   WEB,
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("passage-review");
@@ -16,12 +16,12 @@ test(
     await t3.open(parent);
     await expect(screen.getByText("second fixture turn complete", { exact: false })).toBeVisible();
 
-    const selectResponse = async (last = false) => {
-      await browser.evaluate((last) => {
+    const selectResponse = async () => {
+      await browser.evaluate(() => {
         const sources = [
           ...document.querySelectorAll<HTMLElement>("[data-assistant-citation-source]"),
         ].filter((source) => source.textContent?.includes("first fixture turn complete"));
-        const source = last ? sources.at(-1) : sources[0];
+        const source = sources[0];
         if (!source) throw new Error("The source response is not rendered");
         source.scrollIntoView({ block: "center" });
         const walker = document.createTreeWalker(source, NodeFilter.SHOW_TEXT);
@@ -59,27 +59,20 @@ test(
           }),
         );
         return null;
-      }, last);
+      });
     };
     const note = screen.getByRole("button", /^Open note on first fixture turn complete/);
-    const beginBranch = async (question: string, mode: "Continue" | "New", last = false) => {
-      await selectResponse(last);
-      await screen.getByRole("button", "Branch a new chat from the selection").tap();
-      await screen.getByRole("textbox", "Question for the branch").fill(question);
-      await screen.getByRole("button", mode).tap();
-      await expect(screen.getByRole("button", `Thread actions for ${question}`)).toBeVisible();
-    };
+    const responseCount = () =>
+      browser.evaluate(() => document.querySelectorAll("[data-assistant-citation-source]").length);
 
     await selectResponse();
+    await expect(screen.getByRole("button", "Branch a new chat from the selection")).toHaveCount(0);
     await screen.getByRole("button", "Add a private note to the selection").tap();
     await screen.getByRole("textbox", "Note").fill("Check this assumption");
     await screen.getByRole("button", "Save note").tap();
     await expect(note).toBeVisible();
-    expect(
-      await browser.evaluate(
-        () => document.querySelectorAll("[data-assistant-citation-source]").length,
-      ),
-    ).toBe(2);
+    // Saving wrote a file; no message was sent and no response started.
+    expect(await responseCount()).toBe(2);
     await app.screenshot("passive-note-on-answer");
 
     await t3.open(parent);
@@ -90,51 +83,9 @@ test(
     await screen.getByRole("button", "Save").tap();
     await expect(note).toHaveAttribute("title", "Assumption reviewed");
 
-    await beginBranch("Fresh branch question", "New");
-    await expect
-      .poll(() =>
-        browser.evaluate(
-          () =>
-            [...document.querySelectorAll("[data-assistant-citation-source]")].filter((source) =>
-              source.textContent?.includes("first fixture turn complete"),
-            ).length,
-        ),
-      )
-      .toBe(1);
-    await expect(screen.getByText("second fixture turn complete", { exact: false })).toHaveCount(0);
-    expect(
-      await browser.evaluate(
-        () => document.querySelectorAll("[data-assistant-citation-source]").length,
-      ),
-    ).toBe(1);
-    await app.screenshot("fresh-branch-with-parent-path");
-    await screen.getByRole("button", /^“first fixture turn complete/).tap();
-    await expect(note).toBeVisible();
-    await expect(screen.getByRole("button", "Open branch Fresh branch question")).toBeVisible();
-
-    await beginBranch("Continue earlier answer", "Continue");
-    await expect
-      .poll(() =>
-        browser.evaluate(
-          () =>
-            [...document.querySelectorAll("[data-assistant-citation-source]")].filter((source) =>
-              source.textContent?.includes("first fixture turn complete"),
-            ).length,
-        ),
-      )
-      .toBe(2);
-    await expect(screen.getByText("second fixture turn complete", { exact: false })).toHaveCount(0);
-    expect(
-      await browser.evaluate(
-        () => document.querySelectorAll("[data-assistant-citation-source]").length,
-      ),
-    ).toBe(2);
-    await app.screenshot("continued-branch-excludes-later-turn");
-
-    await beginBranch("Nested fresh question", "New", true);
-    await expect(screen.getByRole("button", "Review parent")).toBeVisible();
-    await expect(screen.getByRole("button", "Continue earlier answer")).toBeVisible();
-    await app.screenshot("nested-branch-ancestor-navigation");
+    await t3.open(parent);
+    await expect(note).toHaveAttribute("title", "Assumption reviewed");
+    expect(await responseCount()).toBe(2);
 
     await t3.open(parent);
     await note.tap();

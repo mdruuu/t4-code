@@ -151,10 +151,8 @@ import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   assistantCitationFromLocation,
-  assistantCitationNavigation,
   useSideChatCitationReveal,
 } from "../lib/assistantCitationNavigation";
-import { citationOfPassage } from "./chat/passages/passageState";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { useStore } from "zustand";
 import { shallow } from "zustand/vanilla/shallow";
@@ -964,12 +962,6 @@ export default function ChatView(props: ChatViewProps) {
       ? scopeThreadRef(activeThread.environmentId, activeThread.lineage.parentThreadId)
       : null;
   const sideChatParent = useQuietThreadShell(sideChatParentRef);
-  const branchOrigin = activeThread?.branchOrigin ?? null;
-  const branchSourceRef =
-    branchOrigin === null || activeThread === undefined
-      ? null
-      : scopeThreadRef(activeThread.environmentId, branchOrigin.threadId);
-  const branchSource = useQuietThreadShell(branchSourceRef);
   const parentThreadLink = (() => {
     if (sideChatParentRef !== null) {
       const title = sideChatParent?.title ?? gt("Parent thread");
@@ -1018,27 +1010,6 @@ export default function ChatView(props: ChatViewProps) {
             to: "/workflows",
             search: { env: workflowRun.environmentId, run: workflowRun.runId },
           });
-        },
-      };
-    }
-    // A branch leads back to the passage it started from, in place in its source thread.
-    if (branchOrigin !== null && branchSourceRef !== null) {
-      const citation = citationOfPassage(branchSourceRef, branchOrigin);
-      return {
-        title: branchSource?.title ?? gt("Source thread"),
-        relation: {
-          label:
-            branchOrigin.mode === "new"
-              ? gt("New branch from", {
-                  $context: "divider label; the source thread title follows as a link",
-                })
-              : gt("Continued from", {
-                  $context: "divider label; the source thread title follows as a link",
-                }),
-          actionLabel: gt("Open passage"),
-        },
-        open: (): void => {
-          void navigate(assistantCitationNavigation(citation, branchSource));
         },
       };
     }

@@ -5,7 +5,7 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { GitBranchIcon, QuoteIcon, StickyNoteIcon } from "lucide-react";
+import { QuoteIcon, StickyNoteIcon } from "lucide-react";
 import {
   use,
   useEffect,
@@ -28,23 +28,17 @@ import {
 import { Button } from "../ui/button";
 import { BackgroundThreadContext } from "./backgroundThread";
 
-export type AssistantPassageAction = "note" | "branch";
-
 export function AssistantSelectionToolbar({
   viewport,
   threadRef,
   onCite,
-  onPassageAction,
+  onNote,
 }: {
   viewport: HTMLElement | null;
   threadRef: ScopedThreadRef;
   onCite: (citation: AssistantCitation, sourceAnchor: AssistantCitationSourceAnchor) => boolean;
-  /** Notes and branches; absent shows only Cite, as in the guest view. */
-  onPassageAction?: (
-    action: AssistantPassageAction,
-    citation: AssistantCitation,
-    sourceAnchor: AssistantCitationSourceAnchor,
-  ) => void;
+  /** Passage notes; absent shows only Cite, as in the guest view. */
+  onNote?: (citation: AssistantCitation, sourceAnchor: AssistantCitationSourceAnchor) => void;
 }) {
   const [selection, setSelection] = useState<{
     citation: AssistantCitation;
@@ -209,9 +203,9 @@ export function AssistantSelectionToolbar({
     dismiss();
     return true;
   };
-  const passageAction = (action: AssistantPassageAction) => {
-    if (tooLong || !onPassageAction) return;
-    onPassageAction(action, selection.citation, selection.sourceAnchor);
+  const note = () => {
+    if (tooLong || !onNote) return;
+    onNote(selection.citation, selection.sourceAnchor);
     window.getSelection()?.removeAllRanges();
     dismiss();
   };
@@ -246,33 +240,19 @@ export function AssistantSelectionToolbar({
           ? gt("Shorten selection")
           : gt("Cite", { $context: "verb, button that quotes the selected text" })}
       </Button>
-      {onPassageAction && !tooLong ? (
-        <>
-          <Button
-            type="button"
-            size="xs"
-            variant="glass"
-            aria-label={gt("Add a private note to the selection")}
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={() => passageAction("note")}
-            onKeyDown={onActionKeyDown}
-          >
-            <StickyNoteIcon aria-hidden="true" className="size-3.5" />
-            {gt("Note", { $context: "verb, button that adds a private note to the selected text" })}
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            variant="glass"
-            aria-label={gt("Branch a new chat from the selection")}
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={() => passageAction("branch")}
-            onKeyDown={onActionKeyDown}
-          >
-            <GitBranchIcon aria-hidden="true" className="size-3.5" />
-            {gt("Branch", { $context: "verb, button that starts a chat from the selected text" })}
-          </Button>
-        </>
+      {onNote && !tooLong ? (
+        <Button
+          type="button"
+          size="xs"
+          variant="glass"
+          aria-label={gt("Add a private note to the selection")}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={note}
+          onKeyDown={onActionKeyDown}
+        >
+          <StickyNoteIcon aria-hidden="true" className="size-3.5" />
+          {gt("Note", { $context: "verb, button that adds a private note to the selected text" })}
+        </Button>
       ) : null}
     </div>,
     document.body,

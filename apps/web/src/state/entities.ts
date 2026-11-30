@@ -30,7 +30,6 @@ import type {
   TurnItemId,
 } from "@t3tools/contracts";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
-import { relationshipParentThreadId } from "@t3tools/client-runtime/state/thread-relationships";
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentProjects } from "./projects";
@@ -407,6 +406,14 @@ export function readDelegatedUnderParent(): ReadonlySet<string> {
   return appAtomRegistry.get(environmentThreadShells.delegatedUnderParentAtom);
 }
 
+function shellParentThreadId(
+  thread: Pick<OrchestrationV2ThreadShell, "forkedFrom" | "lineage">,
+): ThreadId | null {
+  return thread.forkedFrom?.type === "run"
+    ? thread.forkedFrom.threadId
+    : thread.lineage.parentThreadId;
+}
+
 /** Retains unchanged reachable shells so unrelated streams do not re-render the panel. */
 export function selectThreadRelationshipShells(
   threadId: ThreadId,
@@ -415,7 +422,7 @@ export function selectThreadRelationshipShells(
 ): ReadonlyArray<OrchestrationV2ThreadShell> {
   const named = new Set<string>([threadId]);
   if (projection !== null) {
-    const parentThreadId = relationshipParentThreadId(projection.thread);
+    const parentThreadId = shellParentThreadId(projection.thread);
     if (parentThreadId !== null) named.add(parentThreadId);
     for (const subagent of projection.subagents) {
       if (subagent.childThreadId !== null) named.add(subagent.childThreadId);
@@ -429,10 +436,10 @@ export function selectThreadRelationshipShells(
     }
   }
   const current = threads.find((thread) => thread.id === threadId);
-  const currentParentId = current === undefined ? null : relationshipParentThreadId(current);
+  const currentParentId = current === undefined ? null : shellParentThreadId(current);
   if (currentParentId !== null) named.add(currentParentId);
   return threads.filter(
-    (thread) => named.has(thread.id) || relationshipParentThreadId(thread) === threadId,
+    (thread) => named.has(thread.id) || shellParentThreadId(thread) === threadId,
   );
 }
 

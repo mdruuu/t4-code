@@ -235,9 +235,7 @@ export function deriveThreadQueueWorkflowState(
 }
 
 export function canForkProjectedAssistantItem(input: {
-  readonly projectedItem: {
-    readonly item: Pick<OrchestrationV2ProjectedTurnItem["item"], "type" | "runId" | "status">;
-  };
+  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
   readonly capabilities?: OrchestrationV2ProviderCapabilities | undefined;
 }): boolean {
   const item = input.projectedItem.item;

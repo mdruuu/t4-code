@@ -1,8 +1,8 @@
-import type { PassageSelector } from "@t3tools/contracts";
+import type { PassageSelection } from "@t3tools/client-runtime/state/passage-notes";
 
 import { resolveAssistantCitationRange } from "~/lib/assistantTextSelection";
 
-export type PassageHighlightName = "t4-passage-note" | "t4-passage-branch" | "t4-passage-draft";
+export type PassageHighlightName = "t4-passage-note" | "t4-passage-draft";
 
 function highlightRegistry() {
   return typeof CSS !== "undefined" && typeof Highlight !== "undefined" ? CSS.highlights : null;
@@ -16,11 +16,13 @@ function highlightRegistry() {
 export function observePassageHighlights(input: {
   readonly source: HTMLElement;
   readonly name: PassageHighlightName;
-  readonly passages: ReadonlyArray<PassageSelector>;
-  readonly onResolved?: (ranges: ReadonlyArray<{ passage: PassageSelector; range: Range }>) => void;
+  readonly passages: ReadonlyArray<PassageSelection>;
+  readonly onResolved?: (
+    ranges: ReadonlyArray<{ passage: PassageSelection; range: Range }>,
+  ) => void;
 }): () => void {
   const registry = highlightRegistry();
-  let ranges: Array<{ passage: PassageSelector; range: Range }> = [];
+  let ranges: Array<{ passage: PassageSelection; range: Range }> = [];
   let frame: number | null = null;
   const highlight = () => {
     if (!registry) return null;

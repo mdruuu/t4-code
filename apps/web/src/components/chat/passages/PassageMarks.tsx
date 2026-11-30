@@ -1,18 +1,19 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { MessageId, PassageNote, PassageSelector, ScopedThreadRef } from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
-import { useGT, useMessages } from "gt-react";
-import { GitBranchIcon, StickyNoteIcon } from "lucide-react";
+import {
+  passageOfNote,
+  type PassageNote,
+  type PassageNotesTarget,
+  type PassageSelection,
+} from "@t3tools/client-runtime/state/passage-notes";
+import type { MessageId, ScopedThreadRef } from "@t3tools/contracts";
+import { useGT } from "gt-react";
+import { StickyNoteIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { resolveAssistantCitationRange } from "~/lib/assistantTextSelection";
-import { buildThreadRouteParams } from "../../../threadRoutes";
-import { useThreadRelationshipShells } from "../../../state/entities";
 import { useEnvironmentQuery } from "../../../state/query";
 import { Button } from "../../ui/button";
-import { threadRelationshipStatusLabel } from "../ThreadRelationshipIcon";
 import { observePassageHighlights, passageAtPoint } from "./passageHighlights";
-import { passageEnvironment, usePassageDraftStore } from "./passageState";
+import { passageNotesStore, usePassageDraftStore, usePassageNotesTarget } from "./passageState";
 
 const EMPTY_NOTES: ReadonlyArray<PassageNote> = [];
 
@@ -22,21 +23,19 @@ function preview(text: string, limit = 48) {
 }
 
 /** This thread's notes, read once per thread however many responses show them. */
-export function useThreadPassageNotes(threadRef: ScopedThreadRef | null) {
+function useThreadPassageNotes(
+  environmentId: ScopedThreadRef["environmentId"],
+  target: PassageNotesTarget | null,
+) {
   const query = useEnvironmentQuery(
-    threadRef === null
-      ? null
-      : passageEnvironment.notes({
-          environmentId: threadRef.environmentId,
-          input: { threadId: threadRef.threadId },
-        }),
+    target === null ? null : passageNotesStore.notes({ environmentId, input: target }),
   );
   return query.data?.notes ?? EMPTY_NOTES;
 }
 
 /**
- * The notes and branch sources of one response: marks on its text and chips under it. Marks are
- * CSS highlights over the rendered text, so the response itself is never changed.
+ * The notes of one response: marks on its text and chips under it. Marks are CSS highlights over
+ * the rendered text, so the response itself is never changed.
  */
 export function PassageMarks({
   threadRef,
@@ -46,22 +45,13 @@ export function PassageMarks({
   readonly messageId: MessageId;
 }) {
   const gt = useGT();
-  const m = useMessages();
-  const navigate = useNavigate();
   const containerRef = useRef<HTMLDivElement>(null);
   const [source, setSource] = useState<HTMLElement | null>(null);
   const openDraft = usePassageDraftStore((store) => store.open);
-  const { environmentId, threadId } = threadRef;
-  // Both lists keep their identity while unchanged, so the effects below run only on real edits.
-  const threadNotes = useThreadPassageNotes(threadRef);
-  const relationshipShells = useThreadRelationshipShells(threadRef);
-  const notes = threadNotes.filter((note) => note.messageId === messageId);
-  const branches = relationshipShells.filter(
-    (thread) =>
-      thread.branchOrigin?.threadId === threadId &&
-      thread.branchOrigin.messageId === messageId &&
-      thread.id !== threadId,
-  );
+  const target = usePassageNotesTarget(threadRef);
+  // The list keeps its identity while unchanged, so the effects below run only on real edits.
+  const threadNotes = useThreadPassageNotes(threadRef.environmentId, target);
+  const notes = threadNotes.filter((note) => note.anchor.messageId === messageId);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- finds the rendered response beside this row once it mounts; the source element is owned by AssistantCitationSource
   useEffect(() => {
@@ -72,15 +62,20 @@ export function PassageMarks({
     setSource(found ?? null);
   }, [messageId]);
 
+  const { environmentId, threadId } = threadRef;
+  const cwd = target?.cwd ?? null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers CSS highlights for this response's notes and opens a note when its mark is clicked
   useEffect(() => {
-    const own = threadNotes.filter((note) => note.messageId === messageId);
-    if (source === null || own.length === 0) return;
-    let resolved: ReadonlyArray<{ passage: PassageSelector; range: Range }> = [];
+    const own = threadNotes.filter((note) => note.anchor.messageId === messageId);
+    if (source === null || cwd === null || own.length === 0) return;
+    const passages = new Map<PassageSelection, PassageNote>(
+      own.map((note) => [passageOfNote(note), note]),
+    );
+    let resolved: ReadonlyArray<{ passage: PassageSelection; range: Range }> = [];
     const dispose = observePassageHighlights({
       source,
       name: "t4-passage-note",
-      passages: own,
+      passages: [...passages.keys()],
       onResolved: (ranges) => {
         resolved = ranges;
       },
@@ -88,12 +83,12 @@ export function PassageMarks({
     const onClick = (event: MouseEvent) => {
       if (window.getSelection()?.isCollapsed === false) return;
       const hit = passageAtPoint(resolved, event.clientX, event.clientY);
-      const note = hit ? own.find((entry) => entry === hit.passage) : undefined;
+      const note = hit ? passages.get(hit.passage) : undefined;
       if (!hit || !note) return;
       openDraft({
-        kind: "note",
         threadRef: { environmentId, threadId },
-        passage: note,
+        target: { cwd, threadId },
+        passage: hit.passage,
         note,
         anchor: hit.range.getBoundingClientRect(),
       });
@@ -103,27 +98,16 @@ export function PassageMarks({
       source.removeEventListener("click", onClick);
       dispose();
     };
-  }, [source, threadNotes, messageId, environmentId, threadId, openDraft]);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers CSS highlights over the passages branches started from
-  useEffect(() => {
-    const passages = relationshipShells.flatMap((thread) =>
-      thread.branchOrigin?.threadId === threadId &&
-      thread.branchOrigin.messageId === messageId &&
-      thread.id !== threadId
-        ? [thread.branchOrigin]
-        : [],
-    );
-    if (source === null || passages.length === 0) return;
-    return observePassageHighlights({ source, name: "t4-passage-branch", passages });
-  }, [source, relationshipShells, messageId, threadId]);
+  }, [source, cwd, threadNotes, messageId, environmentId, threadId, openDraft]);
 
   const openNote = (note: PassageNote) => {
-    const range = source === null ? null : resolveAssistantCitationRange(source, note);
+    if (target === null) return;
+    const passage = passageOfNote(note);
+    const range = source === null ? null : resolveAssistantCitationRange(source, passage);
     openDraft({
-      kind: "note",
       threadRef,
-      passage: note,
+      target,
+      passage,
       note,
       anchor: (range ?? containerRef.current)?.getBoundingClientRect() ?? new DOMRect(),
     });
@@ -133,53 +117,20 @@ export function PassageMarks({
     <div
       ref={containerRef}
       data-passage-marks={messageId}
-      className={notes.length + branches.length === 0 ? "hidden" : "mt-1 flex flex-wrap gap-1"}
+      className={notes.length === 0 ? "hidden" : "mt-1 flex flex-wrap gap-1"}
     >
-      {branches.map((thread) => {
-        const mode = thread.branchOrigin?.mode;
-        const status = thread.activityRunStatus ?? thread.status;
-        return (
-          <Button
-            key={thread.id}
-            type="button"
-            size="micro"
-            variant="outline"
-            title={thread.branchOrigin?.text}
-            aria-label={gt("Open branch {title}", { title: thread.title })}
-            onClick={() =>
-              void navigate({
-                to: "/$environmentId/$threadId",
-                params: buildThreadRouteParams(scopeThreadRef(threadRef.environmentId, thread.id)),
-              })
-            }
-          >
-            <GitBranchIcon aria-hidden />
-            <span className="text-muted-foreground">
-              {mode === "new"
-                ? gt("New", { $context: "branch mode: fresh conversation" })
-                : gt("Continue", { $context: "branch mode: keeps the conversation history" })}
-            </span>
-            <span className="max-w-48 truncate">{thread.title}</span>
-            {status ? (
-              <span className="text-muted-foreground">
-                {threadRelationshipStatusLabel(status, m)}
-              </span>
-            ) : null}
-          </Button>
-        );
-      })}
       {notes.map((note) => (
         <Button
           key={note.id}
           type="button"
           size="micro"
           variant="ghost"
-          title={note.body || note.text}
-          aria-label={gt("Open note on {quote}", { quote: preview(note.text, 80) })}
+          title={note.comment || note.anchor.quote}
+          aria-label={gt("Open note on {quote}", { quote: preview(note.anchor.quote, 80) })}
           onClick={() => openNote(note)}
         >
           <StickyNoteIcon aria-hidden />
-          <span className="max-w-56 truncate">{preview(note.body || note.text)}</span>
+          <span className="max-w-56 truncate">{preview(note.comment || note.anchor.quote)}</span>
         </Button>
       ))}
     </div>

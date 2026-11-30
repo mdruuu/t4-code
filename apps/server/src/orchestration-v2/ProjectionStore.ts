@@ -75,7 +75,6 @@ import {
   OrchestrationV2SubagentJson as OrchestrationV2SubagentJsonSchema,
   OrchestrationV2TurnItemJson as OrchestrationV2TurnItemJsonSchema,
   orchestrationV2RunWorkStartedAt,
-  ThreadBranchOrigin,
   RunId,
   MessageId,
   RuntimeRequestId,
@@ -98,7 +97,6 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
@@ -539,15 +537,6 @@ export type ActiveThreadListEntry = Pick<
   | "updatedAt"
 >;
 
-export interface ProjectionBranchThread {
-  readonly threadId: ThreadId;
-  readonly title: string;
-  readonly archived: boolean;
-  readonly branchOrigin: ThreadBranchOrigin;
-}
-
-const decodeBranchOrigin = Schema.decodeUnknownOption(Schema.fromJsonString(ThreadBranchOrigin));
-
 export interface OlderSettledThreadsQuery {
   readonly before: OrchestrationV2OlderSettledCursor;
   readonly projectIds?: ReadonlyArray<ProjectId> | undefined;
@@ -711,17 +700,6 @@ export interface ProjectionStoreV2Shape {
   readonly getThreadTitles: (
     threadIds: ReadonlyArray<ThreadId>,
   ) => Effect.Effect<Record<ThreadId, string>, ProjectionStoreV2Error>;
-  readonly getRecentAssistantMessages: (
-    threadId: ThreadId,
-    limit: number,
-  ) => Effect.Effect<
-    ReadonlyArray<Pick<OrchestrationV2ConversationMessage, "id" | "text">>,
-    ProjectionStoreV2Error
-  >;
-  /** Threads that branched from a passage of `sourceThreadId`, oldest first; deleted ones are left out. */
-  readonly listBranchThreads: (
-    sourceThreadId: ThreadId,
-  ) => Effect.Effect<ReadonlyArray<ProjectionBranchThread>, ProjectionStoreV2Error>;
   readonly getThreadWorktreePaths: (options?: {
     readonly includeArchived?: boolean;
   }) => Effect.Effect<
@@ -2009,9 +1987,6 @@ export function threadShellFromProjection(
     ...(projection.thread.workflowRun === undefined
       ? {}
       : { workflowRun: projection.thread.workflowRun }),
-    ...(projection.thread.branchOrigin === undefined
-      ? {}
-      : { branchOrigin: projection.thread.branchOrigin }),
     latestRunId: latestRun?.id ?? null,
     latestRunRequestedAt: latestRun?.requestedAt ?? null,
     latestRunStartedAt: latestRun?.startedAt ?? null,
@@ -2333,9 +2308,6 @@ function shellFromState(input: {
     ...(input.state.thread.workflowRun === undefined
       ? {}
       : { workflowRun: input.state.thread.workflowRun }),
-    ...(input.state.thread.branchOrigin === undefined
-      ? {}
-      : { branchOrigin: input.state.thread.branchOrigin }),
     latestRunId: input.state.latestRunId,
     latestRunRequestedAt: input.state.latestRunRequestedAt,
     latestRunStartedAt: input.state.latestRunStartedAt,
@@ -9864,50 +9836,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       return Object.fromEntries(rows.map((row) => [row.thread_id, row.title]));
     }, Effect.mapError(shellSnapshotReadError));
 
-    const getRecentAssistantMessages = Effect.fn("ProjectionStore.getRecentAssistantMessages")(
-      function* (threadId: ThreadId, limit: number) {
-        const rows = yield* sql<PayloadRow>`
-          SELECT payload_json FROM orchestration_v2_projection_messages
-          WHERE thread_id = ${threadId} AND role = 'assistant'
-          ORDER BY created_at DESC, message_id DESC
-          LIMIT ${limit}
-        `;
-        const messages = yield* decodeRows(decodeMessagePayload, threadId)(rows);
-        return messages.map(({ id, text }) => ({ id, text }));
-      },
-      Effect.mapError(shellSnapshotReadError),
-    );
-
-    const listBranchThreads = Effect.fn("ProjectionStore.listBranchThreads")(function* (
-      sourceThreadId: ThreadId,
-    ) {
-      const rows = yield* sql<{
-        readonly thread_id: string;
-        readonly title: string;
-        readonly archived_at: string | null;
-        readonly branch_origin: string | null;
-      }>`
-        SELECT thread_id, title, archived_at, json_extract(payload_json, '$.branchOrigin') AS branch_origin
-        FROM orchestration_v2_projection_threads
-        WHERE deleted_at IS NULL
-          AND json_extract(payload_json, '$.branchOrigin.threadId') = ${sourceThreadId}
-        ORDER BY created_at ASC
-      `;
-      return rows.flatMap((row): ReadonlyArray<ProjectionBranchThread> => {
-        const branchOrigin = Option.getOrUndefined(decodeBranchOrigin(row.branch_origin));
-        return branchOrigin === undefined
-          ? []
-          : [
-              {
-                threadId: ThreadId.make(row.thread_id),
-                title: row.title,
-                archived: row.archived_at !== null,
-                branchOrigin,
-              },
-            ];
-      });
-    }, Effect.mapError(shellSnapshotReadError));
-
     const findGuestShareThreadId = Effect.fn("ProjectionStore.findGuestShareThreadId")(function* (
       shareId: GuestShareId,
     ) {
@@ -10079,8 +10007,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getSettlementCandidates: readOnReader(getSettlementCandidates),
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
       getThreadTitles: readOnReader(getThreadTitles),
-      getRecentAssistantMessages: readOnReader(getRecentAssistantMessages),
-      listBranchThreads: readOnReader(listBranchThreads),
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),
       getThreadWorktreePaths: readOnReader(getThreadWorktreePaths),
       getOpenRemoteDelegatedTasks: getOpenRemoteDelegatedTasks.pipe(NodeSqliteClient.readOnly),

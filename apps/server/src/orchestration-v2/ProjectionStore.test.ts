@@ -1399,45 +1399,6 @@ it.effect("a compacted thread reads every run, but records and prompts only for 
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("recent outline reads limit assistant bodies before decoding history", () =>
-  Effect.gen(function* () {
-    const store = yield* ProjectionStore.ProjectionStoreV2;
-    const threadId = yield* addRolledBackRecoveryCandidate("outline-window");
-    const now = yield* DateTime.now;
-    for (const [id, role] of [
-      ["outline-1", "assistant"],
-      ["outline-2", "assistant"],
-      ["outline-3", "assistant"],
-      ["outline-4", "user"],
-    ] as const) {
-      yield* store.apply({
-        id: EventId.make(`outline-window:${id}`),
-        type: "message.updated",
-        threadId,
-        occurredAt: now,
-        payload: {
-          id: MessageId.make(id),
-          threadId,
-          runId: null,
-          nodeId: null,
-          role,
-          text: `TOPIC: ${id}`,
-          attachments: [],
-          streaming: false,
-          createdBy: "agent",
-          creationSource: "server",
-          createdAt: now,
-          updatedAt: now,
-        },
-      });
-    }
-    assert.deepEqual(yield* store.getRecentAssistantMessages(threadId, 2), [
-      { id: MessageId.make("outline-3"), text: "TOPIC: outline-3" },
-      { id: MessageId.make("outline-2"), text: "TOPIC: outline-2" },
-    ]);
-  }).pipe(Effect.provide(layerTest)),
-);
-
 it.effect("record reads filter notification sources without dropping matching message bodies", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;

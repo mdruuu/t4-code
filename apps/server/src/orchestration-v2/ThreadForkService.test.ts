@@ -112,10 +112,7 @@ function makeSourceProjection(sourceRun: OrchestrationV2Run): OrchestrationV2Thr
 const planFork = (
   sourceRun: OrchestrationV2Run,
   sourceProjection = makeSourceProjection(sourceRun),
-  options: {
-    readonly sideChat?: boolean;
-    readonly branchOrigin?: OrchestrationV2AppThread["branchOrigin"];
-  } = {},
+  options: { readonly sideChat?: boolean } = {},
 ) =>
   Effect.gen(function* () {
     const service = yield* ThreadForkService.ThreadForkServiceV2;
@@ -130,8 +127,7 @@ const planFork = (
       transferId: ContextTransferId.make("context-transfer:fork-snoozed-source"),
       targetThreadId,
       title: "Awake fork",
-      ...(options.sideChat === undefined ? {} : { sideChat: options.sideChat }),
-      ...(options.branchOrigin === undefined ? {} : { branchOrigin: options.branchOrigin }),
+      ...options,
       createdBy: "user",
       creationSource: "mobile",
       createdAt: forkCreatedAt,
@@ -371,47 +367,5 @@ it.effect("marks only requested forks as side chats and inherits parent permissi
       { sideChat: true },
     ).pipe(Effect.flip);
     assert.equal(fromDelegated.cause, "A subagent cannot start a side chat.");
-  }),
-);
-
-it.effect("a continue branch names its own passage, never the one its source branched from", () =>
-  Effect.gen(function* () {
-    const passage = {
-      messageId: MessageId.make("message:fork-answer"),
-      text: "Use a queue here",
-      start: 10,
-      end: 26,
-      prefix: "I'd say: ",
-      suffix: ".",
-    };
-    const sourceRun = makeSourceRun("completed");
-    const sourceProjection = {
-      ...makeSourceProjection(sourceRun),
-      thread: {
-        ...makeSourceThread(),
-        branchOrigin: {
-          mode: "new" as const,
-          threadId: ThreadId.make("thread:grandparent"),
-          runId: null,
-          ...passage,
-        },
-      },
-    };
-    const plain = yield* planFork(sourceRun, sourceProjection);
-    assert.isUndefined(plain.targetThread.branchOrigin);
-
-    const branchOrigin = {
-      mode: "continue" as const,
-      threadId: sourceThreadId,
-      runId: sourceRunId,
-      ...passage,
-    };
-    const branch = yield* planFork(sourceRun, sourceProjection, { branchOrigin });
-    assert.deepEqual(branch.targetThread.branchOrigin, branchOrigin);
-    assert.deepEqual(branch.targetThread.forkedFrom, {
-      type: "run",
-      threadId: sourceThreadId,
-      runId: sourceRunId,
-    });
   }),
 );

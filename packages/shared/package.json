@@ -323,10 +323,6 @@
       "types": "./src/appIdentity.ts",
       "import": "./src/appIdentity.ts"
     },
-    "./passageOutline": {
-      "types": "./src/passageOutline.ts",
-      "import": "./src/passageOutline.ts"
-    },
     "./promptLinks": {
       "types": "./src/promptLinks.ts",
       "import": "./src/promptLinks.ts"

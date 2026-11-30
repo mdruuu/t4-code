@@ -20,8 +20,6 @@ import {
   NonNegativeInt,
   ProjectId,
   clampedPositiveInt,
-  PassageNote,
-  ThreadBranchOrigin,
 } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
@@ -30,7 +28,6 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskService.ts";
-import * as PassageNotes from "../../../passages/PassageNotes.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
@@ -224,50 +221,6 @@ const ThreadSearchTool = Tool.make("t3_thread_search", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
 
-const ThreadPassagesTool = Tool.make("t3_thread_passages", {
-  ...commandTool,
-  description:
-    "Read the user's private notes on a thread's responses, the passage the thread branched from, and the branches started from its passages. Omit `threadId` for this thread. Reading wakes no thread; read a source or branch with t3_thread_read.",
-  parameters: Schema.Struct({
-    environmentId: OrchestratorMcpEnvironmentTarget,
-    threadId: Schema.optional(ThreadId),
-  }),
-  success: Schema.Struct({
-    threadId: ThreadId,
-    branchOrigin: Schema.NullOr(
-      Schema.Struct({
-        ...ThreadBranchOrigin.fields,
-        link: Schema.optional(Schema.String),
-      }),
-    ),
-    branches: Schema.Array(
-      Schema.Struct({
-        threadId: ThreadId,
-        title: Schema.String,
-        link: Schema.optional(Schema.String),
-        archived: Schema.Boolean,
-        mode: ThreadBranchOrigin.fields.mode,
-        messageId: ThreadBranchOrigin.fields.messageId,
-        quote: Schema.String,
-      }),
-    ),
-    notes: Schema.Array(
-      Schema.Struct({
-        id: PassageNote.fields.id,
-        messageId: PassageNote.fields.messageId,
-        quote: Schema.String,
-        body: Schema.String,
-        updatedAt: PassageNote.fields.updatedAt,
-      }),
-    ),
-  }),
-  dependencies: [...commandTool.dependencies, PassageNotes.PassageNotes],
-})
-  .annotate(Tool.Title, "Read passage notes and branches")
-  .annotate(Tool.Readonly, true)
-  .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true);
-
 const ScheduledTaskRunTool = Tool.make("run_scheduled_task_now", {
   ...commandTool,
   description:
@@ -306,7 +259,6 @@ const SubmitOutputTool = Tool.make("t3_submit_output", {
 export const ThreadToolkit = Toolkit.make(
   ScheduledTaskRunTool,
   ThreadSearchTool,
-  ThreadPassagesTool,
   ThreadConfigureTool,
   ThreadTransferTool,
   ThreadOrganizeTool,

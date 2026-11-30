@@ -1,14 +1,17 @@
-import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  PASSAGE_NOTE_MAX_COMMENT_LENGTH,
+  passageNoteDeleteWrite,
+  passageNoteWrite,
+} from "@t3tools/client-runtime/state/passage-notes";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
 import type { ScopedThreadRef } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { T, useGT, useMessages } from "gt-react";
-import { GitBranchIcon, GitForkIcon, StickyNoteIcon, Trash2Icon } from "lucide-react";
+import { StickyNoteIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useAtomCommand } from "../../../state/use-atom-command";
-import { useV2ItemSupport } from "../../../state/v2ItemSupport";
 import { Button } from "../../ui/button";
 import { Popover, PopoverPopup } from "../../ui/popover";
 import { Textarea } from "../../ui/textarea";
@@ -17,24 +20,17 @@ import { findAssistantCitationSourceAnchor } from "~/lib/assistantTextSelection"
 import { observePassageHighlights } from "./passageHighlights";
 import {
   citationOfPassage,
-  passageEnvironment,
+  passageNotesStore,
   usePassageDraftStore,
   type PassageDraft,
 } from "./passageState";
-import {
-  findPassageResponseItem,
-  usePassageBranch,
-  type PassageBranchMode,
-} from "./usePassageBranch";
-
-const NOTE_BODY_LIMIT = 8_000;
 
 function quotePreview(text: string) {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length <= 160 ? flat : `${flat.slice(0, 159)}…`;
 }
 
-/** Keeps the passage visibly selected while its note or branch is being written. */
+/** Keeps the passage visibly selected while its note is being written. */
 function usePassageDraftHighlight(draft: PassageDraft) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- highlights the passage in the timeline DOM while the draft card is open
   useEffect(() => {
@@ -52,8 +48,8 @@ function usePassageDraftHighlight(draft: PassageDraft) {
 }
 
 /**
- * The card for a note or branch on a selected passage. It lives outside the selection toolbar,
- * which closes as soon as focus leaves the selection.
+ * The card for a note on a selected passage. It lives outside the selection toolbar, which closes
+ * as soon as focus leaves the selection. Saving writes a file and never sends anything to the chat.
  */
 export function PassageDraftHost({ threadRef }: { readonly threadRef: ScopedThreadRef | null }) {
   const draft = usePassageDraftStore((store) => store.draft);
@@ -70,11 +66,7 @@ export function PassageDraftHost({ threadRef }: { readonly threadRef: ScopedThre
   return (
     <Popover open onOpenChange={(open) => !open && close()}>
       <PopoverPopup anchor={anchor} side="bottom" align="start" width="md" padding="compact">
-        {draft.kind === "note" ? (
-          <PassageNoteCard key={draft.note?.id ?? "new"} draft={draft} onDone={close} />
-        ) : (
-          <PassageBranchCard draft={draft} onDone={close} />
-        )}
+        <PassageNoteCard key={draft.note?.id ?? "new"} draft={draft} onDone={close} />
       </PopoverPopup>
     </Popover>
   );
@@ -92,35 +84,36 @@ function PassageNoteCard({
   draft,
   onDone,
 }: {
-  readonly draft: Extract<PassageDraft, { kind: "note" }>;
+  readonly draft: PassageDraft;
   readonly onDone: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const [body, setBody] = useState(draft.note?.body ?? "");
+  const [body, setBody] = useState(draft.note?.comment ?? "");
   const [busy, setBusy] = useState(false);
-  const save = useAtomCommand(passageEnvironment.save, { reportFailure: false });
-  const remove = useAtomCommand(passageEnvironment.remove, { reportFailure: false });
+  const write = useAtomCommand(passageNotesStore.write, { reportFailure: false });
   usePassageDraftHighlight(draft);
-  const target = {
-    environmentId: draft.threadRef.environmentId,
-    threadId: draft.threadRef.threadId,
+  const run = async (file: { readonly relativePath: string; readonly contents: string }) => {
+    setBusy(true);
+    const result = await write({
+      environmentId: draft.threadRef.environmentId,
+      input: { ...draft.target, ...file },
+    });
+    setBusy(false);
+    return result;
   };
   const submit = async () => {
     if (busy) return;
-    setBusy(true);
-    const result = await save({
-      environmentId: target.environmentId,
-      input: {
-        threadId: target.threadId,
-        ...(draft.note === null
-          ? {}
-          : { noteId: draft.note.id, expectedRevision: draft.note.revision }),
+    const result = await run(
+      passageNoteWrite({
+        environmentId: draft.threadRef.environmentId,
+        threadId: draft.threadRef.threadId,
         passage: draft.passage,
-        body: body.trim(),
-      },
-    });
-    setBusy(false);
+        comment: body,
+        existing: draft.note,
+        now: DateTime.nowUnsafe(),
+      }),
+    );
     if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
@@ -133,12 +126,9 @@ function PassageNoteCard({
   };
   const destroy = async () => {
     if (busy || draft.note === null) return;
-    setBusy(true);
-    const result = await remove({
-      environmentId: target.environmentId,
-      input: { threadId: target.threadId, noteId: draft.note.id },
-    });
-    setBusy(false);
+    const result = await run(
+      passageNoteDeleteWrite({ note: draft.note, now: DateTime.nowUnsafe() }),
+    );
     if (result._tag === "Failure") {
       toastManager.add({ type: "error", title: gt("Could not delete the note") });
       return;
@@ -162,7 +152,7 @@ function PassageNoteCard({
         size="sm"
         autoFocus
         value={body}
-        maxLength={NOTE_BODY_LIMIT}
+        maxLength={PASSAGE_NOTE_MAX_COMMENT_LENGTH}
         placeholder={gt("Optional. Saved as a note without starting a turn.")}
         aria-label={gt("Note")}
         onChange={(event) => setBody(event.target.value)}
@@ -192,141 +182,6 @@ function PassageNoteCard({
         </Button>
         <Button type="submit" size="xs" disabled={busy}>
           {draft.note === null ? <T>Save note</T> : <T>Save</T>}
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-function PassageBranchCard({
-  draft,
-  onDone,
-}: {
-  readonly draft: Extract<PassageDraft, { kind: "branch" }>;
-  readonly onDone: () => void;
-}) {
-  const item = findPassageResponseItem(draft.threadRef, draft.passage);
-  return item === null ? (
-    <PassageBranchForm draft={draft} onDone={onDone} continueBlocked="unloaded" />
-  ) : (
-    <PassageBranchFormForItem draft={draft} onDone={onDone} item={item} />
-  );
-}
-
-function PassageBranchFormForItem(props: {
-  readonly draft: Extract<PassageDraft, { kind: "branch" }>;
-  readonly onDone: () => void;
-  readonly item: ThreadStructureVisibleTurnItem;
-}) {
-  const support = useV2ItemSupport({
-    environmentId: props.draft.threadRef.environmentId,
-    sourceThreadId: props.item.sourceThreadId,
-    sourceItemId: props.item.sourceItemId,
-  });
-  const canContinue = canForkProjectedAssistantItem({
-    projectedItem: props.item,
-    capabilities: support.providerSession?.capabilities,
-  });
-  return (
-    <PassageBranchForm
-      draft={props.draft}
-      onDone={props.onDone}
-      continueBlocked={canContinue ? null : "unsupported"}
-    />
-  );
-}
-
-function PassageBranchForm({
-  draft,
-  onDone,
-  continueBlocked,
-}: {
-  readonly draft: Extract<PassageDraft, { kind: "branch" }>;
-  readonly onDone: () => void;
-  readonly continueBlocked: "unloaded" | "unsupported" | null;
-}) {
-  const gt = useGT();
-  const [question, setQuestion] = useState("");
-  const [busy, setBusy] = useState<PassageBranchMode | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const branch = usePassageBranch();
-  usePassageDraftHighlight(draft);
-  const ready = question.trim().length > 0 && busy === null;
-  const submit = async (mode: PassageBranchMode) => {
-    if (!ready || (mode === "continue" && continueBlocked !== null)) return;
-    setBusy(mode);
-    setError(null);
-    const failure = await branch.start({
-      threadRef: draft.threadRef,
-      passage: draft.passage,
-      question,
-      mode,
-    });
-    setBusy(null);
-    if (failure === null) {
-      onDone();
-      return;
-    }
-    if (failure) setError(failure);
-  };
-  return (
-    <form
-      className="flex flex-col gap-2"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void submit(continueBlocked === null ? "continue" : "new");
-      }}
-    >
-      <div className="flex items-center gap-1.5 text-xs font-medium">
-        <GitBranchIcon aria-hidden className="size-3.5" />
-        <T>Branch from this passage</T>
-      </div>
-      <PassageQuote text={draft.passage.text} />
-      <Textarea
-        size="sm"
-        autoFocus
-        value={question}
-        placeholder={gt("Ask about this passage…")}
-        aria-label={gt("Question for the branch")}
-        onChange={(event) => setQuestion(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-            event.preventDefault();
-            void submit(continueBlocked === null ? "continue" : "new");
-          }
-        }}
-      />
-      {error ? <p className="text-xs text-destructive">{error}</p> : null}
-      <p className="text-2xs text-muted-foreground">
-        {continueBlocked === "unloaded" ? (
-          <T>Continue needs this response loaded in the timeline. New starts a fresh chat.</T>
-        ) : continueBlocked === "unsupported" ? (
-          <T>This provider cannot continue from this response. New starts a fresh chat.</T>
-        ) : (
-          <T>
-            Continue keeps the history up to this response. New starts a fresh chat with only the
-            quote.
-          </T>
-        )}
-      </p>
-      <div className="flex items-center gap-1.5">
-        <span className="flex-1" />
-        <Button type="button" size="xs" variant="ghost" onClick={onDone}>
-          <T>Cancel</T>
-        </Button>
-        <Button
-          type="button"
-          size="xs"
-          variant="outline"
-          disabled={!ready || continueBlocked !== null}
-          onClick={() => void submit("continue")}
-        >
-          <GitForkIcon aria-hidden className={busy === "continue" ? "animate-pulse" : undefined} />
-          {gt("Continue", { $context: "branch mode: keeps the conversation history" })}
-        </Button>
-        <Button type="button" size="xs" disabled={!ready} onClick={() => void submit("new")}>
-          <GitBranchIcon aria-hidden className={busy === "new" ? "animate-pulse" : undefined} />
-          {gt("New", { $context: "branch mode: fresh conversation" })}
         </Button>
       </div>
     </form>

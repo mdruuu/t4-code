@@ -78,7 +78,7 @@ import {
 } from "./timelineScrollAnchoring";
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
 import { PassageDraftHost } from "./passages/PassageDraftHost";
-import { openPassageDraft } from "./passages/passageState";
+import { openPassageNoteDraft, usePassageNotesTarget } from "./passages/passageState";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { type AssistantCitationRequest } from "./AssistantCitationSource";
 import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
@@ -505,6 +505,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   }
   const citationThreadRef = parseScopedThreadKey(routeThreadKey);
   const openPullRequest = useOpenPrLink(citationThreadRef ?? undefined);
+  const passageNotesTarget = usePassageNotesTarget(citationThreadRef);
   const [minimapStripMap] = useState(() => new Map<string, HTMLSpanElement>());
   const normalizedFindQuery = findQuery.trim();
   const findActive = findExpanded;
@@ -1494,9 +1495,17 @@ const ConversationTimeline = memo(function ConversationTimeline({
                   viewport={timelineViewportElement}
                   threadRef={citationThreadRef}
                   onCite={onCiteAssistantText}
-                  onPassageAction={(action, citation, sourceAnchor) =>
-                    openPassageDraft(citationThreadRef, action, citation, sourceAnchor)
-                  }
+                  {...(passageNotesTarget === null
+                    ? {}
+                    : {
+                        onNote: (citation, sourceAnchor) =>
+                          openPassageNoteDraft(
+                            citationThreadRef,
+                            passageNotesTarget,
+                            citation,
+                            sourceAnchor,
+                          ),
+                      })}
                 />
                 <PassageDraftHost threadRef={citationThreadRef} />
               </>

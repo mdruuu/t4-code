@@ -16,6 +16,7 @@ import {
   ScheduledTaskId,
   ThreadId,
   type OrchestrationV2Subagent,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { type LegendListRef } from "@legendapp/list/react";
 import {
@@ -80,6 +81,16 @@ vi.mock(import("~/state/query"), async (original) => ({
     isSuccess: false,
     refresh: () => {},
   })) as never,
+}));
+
+// Notes live in the thread's project folder; these tests stand in for a loaded project.
+const passageNotesRoot = vi.hoisted(() => ({ cwd: "/repo" as string | null }));
+vi.mock(import("./passages/passageState"), async (original) => ({
+  ...(await original()),
+  usePassageNotesTarget: ((ref: ScopedThreadRef | null) =>
+    ref === null || passageNotesRoot.cwd === null
+      ? null
+      : { cwd: passageNotesRoot.cwd, threadId: ref.threadId }) as never,
 }));
 
 const stubbedAsset = vi.hoisted(() => ({ url: "", failed: false }));
@@ -2967,7 +2978,7 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
 });
 
 describe("MessagesTimeline passages", () => {
-  it("offers Note and Branch beside Cite, and noting sends nothing to the composer", async () => {
+  it("offers Note beside Cite, and noting sends nothing to the composer", async () => {
     environmentQuery.data = null;
     const onCiteAssistantText = vi.fn(() => true);
     const text = "Persist notes beside the thread, not in the browser.";
@@ -2983,6 +2994,10 @@ describe("MessagesTimeline passages", () => {
     await expect
       .element(page.getByRole("button", { name: "Cite selection in composer" }))
       .toBeVisible();
+    // Branching needs native server support and waits for a later milestone.
+    await expect
+      .element(page.getByRole("button", { name: "Branch a new chat from the selection" }))
+      .not.toBeInTheDocument();
     await page.getByRole("button", { name: "Add a private note to the selection" }).click();
     await expect.element(page.getByText("Note to self")).toBeVisible();
     await expect.element(page.getByRole("textbox", { name: "Note" })).toBeVisible();
@@ -2991,25 +3006,23 @@ describe("MessagesTimeline passages", () => {
     await expect.element(page.getByText("Note to self")).not.toBeInTheDocument();
   });
 
-  it("branches with exactly the Continue and New modes", async () => {
+  it("offers only Cite until the thread's project folder is known", async () => {
     environmentQuery.data = null;
-    const text = "Use a queue so retries never reorder writes.";
+    passageNotesRoot.cwd = null;
+    onTestFinished(() => {
+      passageNotesRoot.cwd = "/repo";
+    });
+    const text = "Notes need a project folder to live in.";
     await using screen = await renderTimeline([message(text, { role: "assistant" }, "answer")], {
       onCiteAssistantText: () => true,
     });
     await userEvent.tripleClick(screen.getByText(text));
-    await page.getByRole("button", { name: "Branch a new chat from the selection" }).click();
-    await expect.element(page.getByText("Branch from this passage")).toBeVisible();
-    const continueButton = page.getByRole("button", { name: "Continue", exact: true });
-    const newButton = page.getByRole("button", { name: "New", exact: true });
-    // Nothing is sent until there is a question.
-    await expect.element(continueButton).toBeDisabled();
-    await expect.element(newButton).toBeDisabled();
-    await page.getByRole("textbox", { name: "Question for the branch" }).fill("Why a queue?");
-    await expect.element(newButton).toBeEnabled();
-    // This response has no loaded run, so only a fresh branch can start from it.
-    await expect.element(continueButton).toBeDisabled();
-    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect
+      .element(page.getByRole("button", { name: "Cite selection in composer" }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Add a private note to the selection" }))
+      .not.toBeInTheDocument();
   });
 
   it("marks a saved note's passage and reopens it from its chip", async () => {
@@ -3017,16 +3030,20 @@ describe("MessagesTimeline passages", () => {
     environmentQuery.data = {
       notes: [
         {
+          kind: "t4.passage-note",
+          version: 1,
           id: "note00000001",
+          environmentId: "environment-local",
           threadId: "thread-x",
-          messageId: "answer",
-          text: "cache the parsed config",
-          start: 7,
-          end: 30,
-          prefix: "First, ",
-          suffix: " once. Then reuse it.",
-          body: "check memory use",
-          revision: 1,
+          anchor: {
+            messageId: "answer",
+            quote: "cache the parsed config",
+            start: 7,
+            end: 30,
+            prefix: "First, ",
+            suffix: " once. Then reuse it.",
+          },
+          comment: "check memory use",
           createdAt: CREATED_AT,
           updatedAt: CREATED_AT,
         },
@@ -3048,5 +3065,6 @@ describe("MessagesTimeline passages", () => {
     await expect
       .element(page.getByRole("textbox", { name: "Note" }))
       .toHaveValue("check memory use");
+    await expect.element(page.getByRole("button", { name: "Delete" })).toBeVisible();
   });
 });

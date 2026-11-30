@@ -1,7 +1,6 @@
 import {
   isOrchestrationV2WorkActive,
   type OrchestrationV2ThreadShell,
-  type ThreadBranchOrigin,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -21,8 +20,6 @@ export interface ThreadRelationshipEdge {
   readonly targetThreadId: ThreadId;
   readonly kind: ThreadRelationshipKind;
   readonly status: string | null;
-  /** Set when the target branched from a passage of the source. */
-  readonly branch?: Pick<ThreadBranchOrigin, "mode" | "messageId">;
 }
 
 export interface ThreadRelationshipGraph {
@@ -44,19 +41,6 @@ export function resolveMergeBackTargetThreadId(
   return projection.thread.forkedFrom?.type === "run"
     ? projection.thread.forkedFrom.threadId
     : projection.thread.lineage.parentThreadId;
-}
-
-/**
- * The thread a thread came from: the thread whose passage it branched from, else its fork source
- * or parent. A `new` branch has no lineage parent, so its passage is its only link.
- */
-export function relationshipParentThreadId(
-  thread: Pick<OrchestrationV2ThreadShell, "forkedFrom" | "lineage" | "branchOrigin">,
-): ThreadId | null {
-  return (
-    thread.branchOrigin?.threadId ??
-    (thread.forkedFrom?.type === "run" ? thread.forkedFrom.threadId : thread.lineage.parentThreadId)
-  );
 }
 
 function edgeKey(edge: ThreadRelationshipEdge): string {
@@ -103,21 +87,16 @@ export function deriveThreadRelationshipGraph(input: {
       ? [...threads, { ...selectedThread, activityRunStatus: null, status: null }]
       : threads;
   for (const thread of lineageThreads) {
-    const parentThreadId = relationshipParentThreadId(thread);
+    const parentThreadId =
+      thread.forkedFrom?.type === "run"
+        ? thread.forkedFrom.threadId
+        : thread.lineage.parentThreadId;
     if (parentThreadId === null) continue;
     addEdge({
       sourceThreadId: parentThreadId,
       targetThreadId: thread.id,
       kind: thread.lineage.relationshipToParent === "subagent" ? "subagent" : "fork",
       status: thread.activityRunStatus ?? thread.status,
-      ...(thread.branchOrigin === undefined
-        ? {}
-        : {
-            branch: {
-              mode: thread.branchOrigin.mode,
-              messageId: thread.branchOrigin.messageId,
-            },
-          }),
     });
   }
 
@@ -226,49 +205,4 @@ export function orderWebThreadLineageRows(input: {
     }
     return left.threadId < right.threadId ? -1 : left.threadId > right.threadId ? 1 : 0;
   });
-}
-
-export interface ThreadAncestor {
-  readonly threadId: ThreadId;
-  readonly thread: OrchestrationV2ThreadShell | null;
-}
-
-/**
- * Root first, ending with `threadId`. A parent this client has no shell for ends the walk, kept
- * with a null thread so the path can say an ancestor is missing.
- */
-export function threadAncestorPath(
-  graph: ThreadRelationshipGraph,
-  threadId: ThreadId,
-): ReadonlyArray<ThreadAncestor> {
-  const path: ThreadAncestor[] = [];
-  const seen = new Set<ThreadId>();
-  let current: ThreadId | null = threadId;
-  while (current !== null && !seen.has(current)) {
-    seen.add(current);
-    const thread: OrchestrationV2ThreadShell | null = graph.nodes.get(current)?.thread ?? null;
-    path.unshift({ threadId: current, thread });
-    current = thread === null ? null : relationshipParentThreadId(thread);
-  }
-  return path;
-}
-
-/** Fork and branch children of `parentThreadId`, oldest first; subagents and side chats stay out. */
-export function threadBranchChildren(
-  graph: ThreadRelationshipGraph,
-  parentThreadId: ThreadId,
-): ReadonlyArray<ThreadRelationshipEdge> {
-  return graph.edges
-    .filter(
-      (edge) =>
-        edge.kind === "fork" &&
-        edge.sourceThreadId === parentThreadId &&
-        graph.nodes.get(edge.targetThreadId)?.thread?.lineage.sideChat !== true,
-    )
-    .sort(
-      (left, right) =>
-        (threadCreatedAtMillis(graph.nodes.get(left.targetThreadId)) ?? Infinity) -
-          (threadCreatedAtMillis(graph.nodes.get(right.targetThreadId)) ?? Infinity) ||
-        (left.targetThreadId < right.targetThreadId ? -1 : 1),
-    );
 }

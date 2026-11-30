@@ -25,7 +25,6 @@ import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
-import * as PassageNotes from "../../../passages/PassageNotes.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
@@ -158,42 +157,6 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         matches: matches.map((match) => ({
           ...match,
           link: McpInvocationContext.threadLinkFor(scope, match.threadId, match.title),
-        })),
-      };
-    }),
-  ),
-  t3_thread_passages: McpToolAccess.reads((input) =>
-    Effect.gen(function* () {
-      const { projection } = yield* readThread(input.threadId);
-      const scope = yield* McpInvocationContext.McpInvocationContext;
-      const passages = yield* PassageNotes.PassageNotes;
-      const overview = yield* passages
-        .overview(projection.thread.id)
-        .pipe(Effect.mapError(unavailable));
-      return {
-        threadId: overview.threadId,
-        branchOrigin:
-          overview.branchOrigin === null
-            ? null
-            : {
-                ...overview.branchOrigin,
-                link: McpInvocationContext.threadLinkFor(scope, overview.branchOrigin.threadId),
-              },
-        branches: overview.branches.map((branch) => ({
-          threadId: branch.threadId,
-          title: branch.title,
-          link: McpInvocationContext.threadLinkFor(scope, branch.threadId, branch.title),
-          archived: branch.archived,
-          mode: branch.branchOrigin.mode,
-          messageId: branch.branchOrigin.messageId,
-          quote: branch.branchOrigin.text,
-        })),
-        notes: overview.notes.map((note) => ({
-          id: note.id,
-          messageId: note.messageId,
-          quote: note.text,
-          body: note.body,
-          updatedAt: note.updatedAt,
         })),
       };
     }),
