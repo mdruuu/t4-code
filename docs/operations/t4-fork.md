@@ -25,11 +25,12 @@ unchanged; T3 Code's name and marks belong to its owners (see [TRADEMARK.md](../
 
 ## Where the fork diverges
 
-| Area          | What changed                                                                                                                                                                                                                                  | Why                                                                                                                                                                                         |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Launcher      | [`scripts/t4-client.ts`](../../scripts/t4-client.ts) (`vp run t4`) runs only the web dev server as a hosted static app on `http://localhost:<port>`.                                                                                          | One command, no backend. Hosted static mode keys off the page origin, so the launcher sets `VITE_HOSTED_APP_URL` to the exact served origin and strips any `VITE_HTTP_URL` / `VITE_WS_URL`. |
-| Passage notes | [`packages/client-runtime/src/state/passageNotes.ts`](../../packages/client-runtime/src/state/passageNotes.ts) (store and file format) and [`apps/web/src/components/chat/passages/`](../../apps/web/src/components/chat/passages) (UI).      | One owner for notes. Integration points are the Note button in the selection toolbar, the draft host in the timeline, and the marks row under assistant answers.                            |
-| Identity      | [`packages/shared/src/appIdentity.ts`](../../packages/shared/src/appIdentity.ts) names the product, bundle id, `~/.t4` home, `t4` command and update-feed variable; web, desktop and dev runner read it. Icons in `assets/*` carry a T4 mark. | A T4 build or dev server never shares data, identity or an update feed with an installed T3 Code. Wire protocols, `@t3tools/*` packages and `T3CODE_*` server variables stay upstream's.    |
+| Area             | What changed                                                                                                                                                                                                                                                                                                                                                                | Why                                                                                                                                                                                          |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Launcher         | [`scripts/t4-client.ts`](../../scripts/t4-client.ts) (`vp run t4`) runs only the web dev server as a hosted static app on `http://localhost:<port>`.                                                                                                                                                                                                                        | One command, no backend. Hosted static mode keys off the page origin, so the launcher sets `VITE_HOSTED_APP_URL` to the exact served origin and strips any `VITE_HTTP_URL` / `VITE_WS_URL`.  |
+| Passage notes    | [`packages/client-runtime/src/state/passageNotes.ts`](../../packages/client-runtime/src/state/passageNotes.ts) (store and file format) and [`apps/web/src/components/chat/passages/`](../../apps/web/src/components/chat/passages) (UI).                                                                                                                                    | One owner for notes. Integration points are the Note button in the selection toolbar, the draft host in the timeline, and the marks row under assistant answers.                             |
+| Passage branches | [`packages/client-runtime/src/state/passageBranches.ts`](../../packages/client-runtime/src/state/passageBranches.ts) (link files and lookups), [`usePassageBranch.ts`](../../apps/web/src/components/chat/passages/usePassageBranch.ts) (creation) and [`PassageBranches.tsx`](../../apps/web/src/components/chat/passages/PassageBranches.tsx) (card, chips, origin line). | Branches are native threads; only the passage link is T4's, kept in files beside notes. Integration points are the Branch button in the selection toolbar, the draft host and the marks row. |
+| Identity         | [`packages/shared/src/appIdentity.ts`](../../packages/shared/src/appIdentity.ts) names the product, bundle id, `~/.t4` home, `t4` command and update-feed variable; web, desktop and dev runner read it. Icons in `assets/*` carry a T4 mark.                                                                                                                               | A T4 build or dev server never shares data, identity or an update feed with an installed T3 Code. Wire protocols, `@t3tools/*` packages and `T3CODE_*` server variables stay upstream's.     |
 
 ## Pairing
 
@@ -71,18 +72,48 @@ worktree), written and listed with stock `projects.writeFile`, `projects.readFil
 - **Agents** read the files with ordinary tools; saving a note adds nothing to prompts or project
   instruction files. The record format is in [the passages guide](../user/passages.md).
 
+## Passage branch links
+
+A branch is an ordinary T3 thread made with stock commands: **Continue** dispatches the native
+`thread.fork` from the run that produced the selected answer, then sends the citation and question
+as the fork's first turn; **New** launches a thread in the source's project, workspace, model and
+modes with that message (`orchestration.launchThread`). Stock thread shells have nowhere to record
+the passage, so T4 writes it with the same file methods as notes:
+
+```
+<project root>/.t4/branches/<thread folder>/origin.json             the branch's immutable record
+<project root>/.t4/branches/<thread folder>/children/<child>.json   pointer from the source thread
+```
+
+- **Parent vs. fork point:** `parentThreadId` is the thread the passage was selected in, which owns
+  the chip and the back link. `forkedFrom` is the projected item's `sourceThreadId` and run, which
+  differ for an answer a fork inherited; native fork must use the latter.
+- **Lookup:** a thread's chips are one listing of its `children` folder plus one read per branch; a
+  branch's back link is one read of its `origin.json` plus one of the parent's pointer. Nothing scans
+  transcripts and there is no shared index to overwrite.
+- **Order and failures:** creating the thread and writing files cannot be one transaction. The
+  origin is written first, so a failed write creates nothing. The pointer is written after the
+  thread exists; if it fails, the branch opens with a warning and its origin line offers **Repair
+  link**, which rewrites the same pointer and never creates a thread. A Continue question that fails
+  to send stays in the fork's composer. An origin whose thread was never created is unreachable and
+  harmless (no delete method). Records are validated on read (kind, version, both thread ids, the
+  folder they sit in, and `forkedFrom` exactly for Continue); invalid or dangling ones are skipped.
+- **Continue gating:** the card disables Continue with a reason when the answer is not a finished,
+  loaded assistant response with a run, or when its session can neither fork natively nor hand off
+  full-thread context (`canForkProjectedAssistantItem`). The server still decides between a native
+  fork and its bounded context handoff; errors from either are shown as-is.
+- **Deleted threads:** a deleted branch keeps its chip (labelled with the quote once its shell is
+  gone); opening it is T3's own missing-thread behavior. Its files stay.
+- Branch appears only where the timeline can fork (`onForkFromRun`), so not in embedded side chats.
+
 ## Deferred
 
-These standalone features are not on this branch yet, and their UI is removed rather than shown in
-a degraded form:
+These standalone features are not on this branch yet:
 
-- **Branch from a passage** (Continue/New). Native forks and new threads work, but stock threads have
-  nowhere to record which passage a branch came from. The next milestone needs a file-backed link
-  record (likely beside notes, keyed by both threads) and a decision on how Continue maps to native
-  `thread.fork` from a run.
-- **Branch outline and navigation** (breadcrumbs, back/forward, siblings, branch chips, the
-  `TOPIC:`/`DECISION:` outline). Depends on the link records above; outline parsing must run
-  client-side from thread projections.
+- **Branch outline and navigation** (breadcrumbs, back/forward, siblings, the `TOPIC:`/`DECISION:`
+  outline). The next milestone builds it from the branch link files above, walking `origin.json`
+  upward for breadcrumbs and `children/` for siblings; outline parsing must run client-side from
+  thread projections.
 - **Agent tool for passages.** Agents use file reads for now; any tool must live outside the
   official server.
 
@@ -106,14 +137,24 @@ with driver `acpRegistry`, `source: "local"`, `commandPath` = a Node 24+ binary,
 Stop the server by the PID you started. Unset `ELECTRON_RUN_AS_NODE` before launching Electron as a
 GUI.
 
+For prompts you can inspect, add the repo's mock ACP agent as a second instance: `commandPath`
+`/usr/bin/env` with `commandArgs` `["T3_ACP_REQUEST_LOG_PATH=<file>", "<node>",
+"<repo>/apps/server/scripts/acp-mock-agent.ts"]` logs every request the agent receives. It does not
+advertise `session/fork`, so the server answers Continue with its bounded context handoff, which is
+visible in the log as `Context handoff (full_thread_summary) … Covered app runs: 1-1`.
+
 Walk the flow in `vp run t4`: pair, open the thread, send a message, then select an answer and save,
-reload, edit and delete a note. Check that the thread's message and run counts (`thread show
+reload, edit and delete a note. For branches, give the source two turns and select in the first:
+Continue must hand the agent only runs up to that one, New must send only the quote and question,
+and both must survive a reload with a chip on the source and a back link that lands on the passage.
+Make the source's `children` folder read-only to check the pointer-failure path, then **Repair link**
+after restoring it; the thread count must not change. Check that the thread's message and run counts (`thread show
 --json`) do not change when notes change, that the note file matches the selection, that `git
 status` stays clean and that the project's `.gitignore` is byte-identical.
 
 Focused automated checks:
 
-- `vp test run packages/client-runtime/src/state/passageNotes.test.ts scripts/t4-client.test.ts`
+- `vp test run packages/client-runtime/src/state/passageNotes.test.ts packages/client-runtime/src/state/passageBranches.test.ts scripts/t4-client.test.ts`
 - `vp test run apps/web/src/components/chat/MessagesTimeline.browser.test.tsx -t passages`
 - `vp run scenarios scenarios/t4-passage-review.e2e.ts --target web --no-cache` (repo dev server
   with Replay; it uses upstream server code, so it is not by itself proof of stock compatibility)
@@ -126,7 +167,8 @@ Focused automated checks:
    `com.t3tools.t3code`, `t3code-v2` or `t3` command names in desktop, build or dev-runner code
    should read `APP_IDENTITY` instead.
 3. Re-check the hosted static pairing path (`hostedPairing.ts`, the root route's auth gate and
-   `connection/platform.ts`) and the three project file methods notes depend on.
+   `connection/platform.ts`), the three project file methods notes and branches depend on, and
+   `thread.fork` from a run plus `orchestration.launchThread` for branches.
 4. Run the focused checks above and repeat the stock walk against the oldest T3 server you still
    use. If an official server lacks a method T4 needs, record the exact method here instead of
    adding a compatibility layer.

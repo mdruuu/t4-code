@@ -1,6 +1,6 @@
-# Notes on answers
+# Notes and branches on answers
 
-_T4 Code only._ Select any text in an agent's answer to see **Cite** and **Note**.
+_T4 Code only._ Select any text in an agent's answer to see **Cite**, **Note** and **Branch**.
 
 **Note** marks the passage and lets you write an optional comment to yourself. Saving a note never
 sends anything to the agent and never starts a turn.
@@ -57,8 +57,49 @@ Agents read notes with their usual file tools; nothing is added to their prompt.
 on thread `$T3CODE_THREAD_ID` finds its notes under `.t4/notes/` in the project's registered folder.
 Use the project folder shown in T3, which can differ from the thread's worktree. For example:
 `ls <project folder>/.t4/notes/` and `cat <project folder>/.t4/notes/<thread folder>/*.json`.
+A branch's `origin.json` (below) tells it which chat and passage it came from.
+
+## Branching a chat from a passage
+
+**Branch** asks a follow-up about the selected passage in a new chat, so the original stays as it
+is. Type your question, then choose:
+
+- **Continue** forks the conversation at the answer you selected from. The branch keeps the history
+  up to and including that answer and nothing after it, then asks your question.
+- **New** starts a fresh chat in the same project with only the quote and your question. The agent
+  can still open the source chat with its usual tools if it needs more.
+
+Either way the branch is an ordinary chat in the sidebar, with the usual statuses, settling and
+snoozing. Its first message is the quote and your question, exactly as if you had cited the passage
+yourself.
+
+- The source answer underlines the passage and shows a chip for each branch; click it to open the
+  branch. The branch shows where it came from at the top; click it to return to the passage.
+- You can branch from a branch. Each one links to the chat you branched from.
+- **Continue** is unavailable, with the reason shown, while the answer is still running, when it
+  was interrupted, when its history is not loaded, or when the agent cannot continue from that
+  point. **New** always works.
+- Branch appears in the main chat view, not in side chats.
+- If a branch opens but its link could not be saved, it says that the source does not list it yet.
+  Choose **Repair link** to save the link again; no second chat is created.
+- Deleting a branch chat leaves its chip on the source answer. Opening it then behaves like opening
+  any deleted chat.
+
+## Where branch links are stored
+
+Links live beside notes, in the project's own folder:
+
+```
+<project folder>/.t4/branches/<thread id>/origin.json            where this chat branched from
+<project folder>/.t4/branches/<thread id>/children/<branch>.json  one per branch started here
+```
+
+Thread ids are encoded as for notes. `origin.json` names both chats, whether it was **Continue** or
+**New**, the passage (`anchor`, as in a note), and for **Continue** the run it forked from
+(`forkedFrom`). It never changes after the branch is created. A `children` file only points to the
+branch's `origin.json`.
 
 ## Not available yet
 
-Branching a new chat from a passage, the branch outline and branch navigation are not part of this
-version.
+The branch outline and its navigation (breadcrumbs, siblings, back and forward) are not part of
+this version.
