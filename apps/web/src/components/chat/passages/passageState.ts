@@ -12,9 +12,37 @@ import { create } from "zustand";
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import { useProject, useQuietThreadShell } from "../../../state/entities";
 import { useEnvironmentQuery } from "../../../state/query";
+import { orchestrationEnvironment } from "../../../state/orchestration";
 
 export const passageNotesStore = createPassageNoteAtoms(connectionAtomRuntime);
 export const passageBranchesStore = createPassageBranchAtoms(connectionAtomRuntime);
+
+/** Absence from the live shell alone does not mean a settled or archived chat was deleted. */
+export function usePassageThreadTarget(threadRef: ScopedThreadRef | null) {
+  const thread = useQuietThreadShell(threadRef);
+  const lookup = useEnvironmentQuery(
+    threadRef !== null && thread === null
+      ? orchestrationEnvironment.threadLinkMetadata({
+          environmentId: threadRef.environmentId,
+          input: { threadIds: [threadRef.threadId] },
+        })
+      : null,
+  );
+  const metadata = threadRef === null ? null : (lookup.data?.[threadRef.threadId] ?? null);
+  const missing =
+    threadRef !== null &&
+    thread === null &&
+    lookup.isSuccess &&
+    !lookup.isPending &&
+    metadata === null;
+  return {
+    thread,
+    title: thread?.title ?? metadata?.title ?? null,
+    missing,
+    available: thread !== null || (lookup.error === null && metadata !== null),
+    error: lookup.error,
+  };
+}
 
 /**
  * Where a thread's notes live: its project's own folder, never the thread's worktree, so notes

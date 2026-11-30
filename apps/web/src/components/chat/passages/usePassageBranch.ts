@@ -14,14 +14,15 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import { CommandId, ThreadId, type EnvironmentId, type ScopedThreadRef } from "@t3tools/contracts";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { useNavigate } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
+import { useRef } from "react";
 
 import { m } from "~/i18n/messages";
-import { newMessageId, newThreadId } from "~/lib/utils";
+import { newMessageId, newThreadId, randomUUID } from "~/lib/utils";
 import { useComposerDraftStore } from "../../../composerDraftStore";
 import { buildThreadRouteParams } from "../../../threadRoutes";
 import { readThreadShell, readThreadTurnItems, waitForThreadShell } from "../../../state/entities";
@@ -96,6 +97,18 @@ export function usePassageBranch() {
   });
   const writeFile = useAtomCommand(passageBranchesStore.write, { reportFailure: false });
   const repairLink = usePassageBranchLinkRepair();
+  // A retry replays T3's receipt instead of allocating another chat after a lost reply.
+  const attempts = useRef(
+    new Map<
+      string,
+      {
+        branch: PassageBranch;
+        messageId: ReturnType<typeof newMessageId>;
+        forkCommandId: CommandId;
+        turnCommandId: CommandId;
+      }
+    >(),
+  );
 
   /** Resolves null once the branch is open, or the reason it did not start. */
   const start = async (input: {
@@ -115,21 +128,33 @@ export function usePassageBranch() {
     const question = input.question.trim();
     const text = `${serializeAssistantCitation(citationOfPassage(threadRef, passage))}\n\n${question}`;
     const title = branchTitle(question, passage);
-    const childThreadId = newThreadId();
+    const attemptKey = JSON.stringify([threadRef, cwd, passage, question, mode]);
+    let attempt = attempts.current.get(attemptKey);
+    if (attempt === undefined) {
+      // The fork point is the run's owner, which differs from the viewed thread for inherited rows.
+      const branch = passageBranchRecord({
+        environmentId: threadRef.environmentId,
+        parentThreadId: threadRef.threadId,
+        childThreadId: newThreadId(),
+        mode,
+        passage,
+        forkedFrom:
+          item === null || item.item.runId === null
+            ? null
+            : { threadId: item.sourceThreadId, runId: item.item.runId },
+        now: DateTime.nowUnsafe(),
+      });
+      attempt = {
+        branch,
+        messageId: newMessageId(),
+        forkCommandId: CommandId.make(randomUUID()),
+        turnCommandId: CommandId.make(randomUUID()),
+      };
+      attempts.current.set(attemptKey, attempt);
+    }
+    const { branch } = attempt;
+    const childThreadId = ThreadId.make(branch.childThreadId);
     const childRef = scopeThreadRef(threadRef.environmentId, childThreadId);
-    // The fork point is the run's owner, which differs from the viewed thread for inherited rows.
-    const branch = passageBranchRecord({
-      environmentId: threadRef.environmentId,
-      parentThreadId: threadRef.threadId,
-      childThreadId,
-      mode,
-      passage,
-      forkedFrom:
-        item === null || item.item.runId === null
-          ? null
-          : { threadId: item.sourceThreadId, runId: item.item.runId },
-      now: DateTime.nowUnsafe(),
-    });
     const origin = await writeFile({
       environmentId: threadRef.environmentId,
       input: {
@@ -147,14 +172,15 @@ export function usePassageBranch() {
         ) ?? ""
       );
     }
-    const message = { messageId: newMessageId(), role: "user" as const, text, attachments: [] };
-    const createdAt = new Date().toISOString();
+    const message = { messageId: attempt.messageId, role: "user" as const, text, attachments: [] };
+    const createdAt = branch.createdAt;
 
     let questionError: string | null = null;
     if (mode === "continue" && item !== null && item.item.runId !== null) {
       const fork = await forkFromRun({
         environmentId: threadRef.environmentId,
         input: {
+          commandId: attempt.forkCommandId,
           sourceThreadId: item.sourceThreadId,
           targetThreadId: childThreadId,
           runId: item.item.runId,
@@ -165,10 +191,11 @@ export function usePassageBranch() {
         return failureMessage(fork, m(msg("Could not continue from this passage."))) ?? "";
       }
     } else {
-      // The thread and its first message commit together, so a failed launch leaves no thread.
+      // Atomic launch may commit before a reply is lost; retries keep its command and message ids.
       const launch = await startTurn({
         environmentId: threadRef.environmentId,
         input: {
+          commandId: attempt.turnCommandId,
           threadId: childThreadId,
           message,
           modelSelection: source.modelSelection,
@@ -202,20 +229,21 @@ export function usePassageBranch() {
       const turn = await startTurn({
         environmentId: threadRef.environmentId,
         input: {
+          commandId: attempt.turnCommandId,
           threadId: childThreadId,
           message,
           titleSeed: question,
           runtimeMode: child?.runtimeMode ?? source.runtimeMode,
           interactionMode: child?.interactionMode ?? source.interactionMode,
-          createdAt: new Date().toISOString(),
+          createdAt,
         },
       });
       if (turn._tag === "Failure") {
-        // Keep the fork; its question waits in the composer instead of being lost.
+        // A lost reply is uncertain: keep the draft, but ask the user to inspect the branch first.
         useComposerDraftStore.getState().setPrompt(childRef, text);
         questionError =
-          failureMessage(turn, m(msg("The question was not sent."))) ??
-          m(msg("The question was not sent."));
+          failureMessage(turn, m(msg("Could not confirm the question was sent."))) ??
+          m(msg("Could not confirm the question was sent."));
       }
     }
     if (linkError !== null) {
@@ -237,7 +265,11 @@ export function usePassageBranch() {
     if (questionError !== null) {
       toastManager.add({
         type: "error",
-        title: m(msg("Branch created, but its question was not sent. It is in the composer.")),
+        title: m(
+          msg(
+            "Branch created. Check its messages before resending the question from the composer.",
+          ),
+        ),
         description: questionError,
       });
     }

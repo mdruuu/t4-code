@@ -102,9 +102,14 @@ the passage, so T4 writes it with the same file methods as notes:
   loaded assistant response with a run, or when its session can neither fork natively nor hand off
   full-thread context (`canForkProjectedAssistantItem`). The server still decides between a native
   fork and its bounded context handoff; errors from either are shown as-is.
-- **Deleted threads:** a deleted branch keeps its chip (labelled with the quote once its shell is
-  gone); opening it is T3's own missing-thread behavior. Its files stay.
-- Branch appears only where the timeline can fork (`onForkFromRun`), so not in embedded side chats.
+- **Retries:** one open branch card retains the child, message and native command ids for an
+  unchanged question/mode, so a lost reply replays T3's receipt instead of creating another chat.
+- **Unavailable threads:** a missing shell prompts native thread-link metadata lookup (with the
+  existing titles fallback on older servers). Confirmed missing sources/branches remain visible
+  but cannot navigate to an unrelated draft. Their files stay. Branch collection read failures
+  show one thread-level error with Retry.
+- Branch appears wherever citations and the project folder are available, including embedded chats;
+  Continue checks the response's own native capabilities independently of the view's fork button.
 
 ## Deferred
 

@@ -66,6 +66,8 @@ is. Type your question, then choose:
 
 - **Continue** forks the conversation at the answer you selected from. The branch keeps the history
   up to and including that answer and nothing after it, then asks your question.
+  T3 uses a provider-native fork when available; other providers may receive its bounded context
+  handoff instead of the complete transcript.
 - **New** starts a fresh chat in the same project with only the quote and your question. The agent
   can still open the source chat with its usual tools if it needs more.
 
@@ -79,11 +81,15 @@ yourself.
 - **Continue** is unavailable, with the reason shown, while the answer is still running, when it
   was interrupted, when its history is not loaded, or when the agent cannot continue from that
   point. **New** always works.
-- Branch appears in the main chat view, not in side chats.
+- Branch is available wherever Cite and the project folder are available, including embedded chats.
+  Continue still requires a supported fork point; New does not require the native fork button.
 - If a branch opens but its link could not be saved, it says that the source does not list it yet.
   Choose **Repair link** to save the link again; no second chat is created.
-- Deleting a branch chat leaves its chip on the source answer. Opening it then behaves like opening
-  any deleted chat.
+- A deleted branch or source keeps its record but is shown as unavailable after T3 confirms it is
+  missing. Older settled chats are checked through T3 before being treated as missing.
+- If a connection loses a creation reply, retrying the same question and mode in the same card reuses T3's command
+  receipt and the same child id. It does not create another branch. If question delivery remains
+  uncertain, inspect the branch's messages before resending the retained composer draft.
 
 ## Where branch links are stored
 

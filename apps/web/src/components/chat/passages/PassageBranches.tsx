@@ -16,7 +16,6 @@ import {
   assistantCitationNavigation,
   assistantCitationRoute,
 } from "~/lib/assistantCitationNavigation";
-import { useQuietThreadShell } from "~/state/entities";
 import { useV2ItemSupport } from "~/state/v2ItemSupport";
 import { buildThreadRouteParams } from "../../../threadRoutes";
 import { Button } from "../../ui/button";
@@ -26,6 +25,7 @@ import {
   citationOfPassage,
   usePassageBranchChildren,
   usePassageBranchOrigin,
+  usePassageThreadTarget,
   type PassageDraft,
 } from "./passageState";
 import {
@@ -225,7 +225,8 @@ export function PassageBranchOrigin({ threadRef }: { readonly threadRef: ScopedT
     branch === null
       ? null
       : scopeThreadRef(threadRef.environmentId, ThreadId.make(branch.parentThreadId));
-  const parent = useQuietThreadShell(parentRef);
+  const target = usePassageThreadTarget(parentRef);
+  const parent = target.thread;
   if (query.error !== null) {
     return (
       <OriginLane>
@@ -257,27 +258,37 @@ export function PassageBranchOrigin({ threadRef }: { readonly threadRef: ScopedT
         <span className="text-muted-foreground">
           {branch.mode === "continue" ? <T>Continued from</T> : <T>New chat from</T>}
         </span>
-        <Link
-          {...assistantCitationRoute(citation, parent)}
-          onClick={(event) => {
-            if (
-              event.button !== 0 ||
-              event.metaKey ||
-              event.ctrlKey ||
-              event.shiftKey ||
-              event.altKey
-            )
-              return;
-            event.preventDefault();
-            void navigate(assistantCitationNavigation(citation, parent));
-          }}
-          aria-label={gt("Go to the source passage: {quote}", {
-            quote: preview(branch.anchor.quote, 80),
-          })}
-          className="min-w-0 max-w-full truncate font-medium text-foreground underline-offset-2 hover:underline"
-        >
-          {parent?.title ?? gt("source thread")} · “{preview(branch.anchor.quote, 64)}”
-        </Link>
+        {!target.available ? (
+          <span className="text-muted-foreground" aria-description={target.error ?? undefined}>
+            {target.missing || target.error !== null ? (
+              <T>Source unavailable</T>
+            ) : (
+              <T>Checking source…</T>
+            )}
+          </span>
+        ) : (
+          <Link
+            {...assistantCitationRoute(citation, parent)}
+            onClick={(event) => {
+              if (
+                event.button !== 0 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              )
+                return;
+              event.preventDefault();
+              void navigate(assistantCitationNavigation(citation, parent));
+            }}
+            aria-label={gt("Go to the source passage: {quote}", {
+              quote: preview(branch.anchor.quote, 80),
+            })}
+            className="min-w-0 max-w-full truncate font-medium text-foreground underline-offset-2 hover:underline"
+          >
+            {target.title ?? gt("source thread")} · “{preview(branch.anchor.quote, 64)}”
+          </Link>
+        )}
         {query.data?.linked === false ? (
           <span className="flex items-center gap-1.5 text-muted-foreground">
             <Link2OffIcon aria-hidden className="size-3.5" />
@@ -350,19 +361,28 @@ function PassageBranchChip({
 }) {
   const gt = useGT();
   const childRef = scopeThreadRef(threadRef.environmentId, ThreadId.make(branch.childThreadId));
-  const child = useQuietThreadShell(childRef);
-  const label = child?.title ?? preview(branch.anchor.quote);
+  const target = usePassageThreadTarget(childRef);
+  const label = target.title ?? preview(branch.anchor.quote);
   return (
     <Button
       type="button"
       size="micro"
       variant="ghost"
-      title={branch.anchor.quote}
+      disabled={!target.available}
+      title={target.error ?? branch.anchor.quote}
       aria-label={gt("Open branch {title}", { title: label })}
-      render={<Link to="/$environmentId/$threadId" params={buildThreadRouteParams(childRef)} />}
+      {...(target.available
+        ? {
+            render: (
+              <Link to="/$environmentId/$threadId" params={buildThreadRouteParams(childRef)} />
+            ),
+          }
+        : {})}
     >
       {branch.mode === "continue" ? <GitForkIcon aria-hidden /> : <GitBranchIcon aria-hidden />}
-      <span className="max-w-56 truncate">{label}</span>
+      <span className="max-w-56 truncate">
+        {target.missing ? <T>Branch unavailable</T> : label}
+      </span>
     </Button>
   );
 }

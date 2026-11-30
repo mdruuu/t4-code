@@ -22,6 +22,7 @@ import {
   passageNotesStore,
   usePassageDraftStore,
   usePassageNotes,
+  usePassageBranchChildren,
   type PassageDraft,
 } from "./passageState";
 
@@ -39,6 +40,7 @@ export function PassageDraftHost({ threadRef }: { readonly threadRef: ScopedThre
   const draft = usePassageDraftStore((store) => store.draft);
   const close = usePassageDraftStore((store) => store.close);
   const query = usePassageNotes(threadRef);
+  const branches = usePassageBranchChildren(threadRef);
   const activeDraft =
     draft !== null &&
     threadRef !== null &&
@@ -58,6 +60,19 @@ export function PassageDraftHost({ threadRef }: { readonly threadRef: ScopedThre
             <T>Could not load notes</T>: {query.error}
           </span>
           <Button type="button" size="xs" variant="outline" onClick={query.refresh}>
+            <T>Retry</T>
+          </Button>
+        </div>
+      )}
+      {branches.error === null ? null : (
+        <div
+          role="alert"
+          className="m-2 flex shrink-0 items-center gap-2 rounded border bg-background px-3 py-2 text-xs"
+        >
+          <span className="flex-1">
+            <T>Could not load passage branches</T>: {branches.error}
+          </span>
+          <Button type="button" size="xs" variant="outline" onClick={branches.refresh}>
             <T>Retry</T>
           </Button>
         </div>

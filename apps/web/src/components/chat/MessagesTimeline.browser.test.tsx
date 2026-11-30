@@ -94,6 +94,9 @@ const passageQuery = vi.hoisted(() => ({
 const branchQueries = vi.hoisted(() => ({
   children: null as unknown,
   origin: null as unknown,
+  childrenError: null as string | null,
+  refreshChildren: vi.fn(),
+  missing: false,
 }));
 vi.mock(import("./passages/passageState"), async (original) => ({
   ...(await original()),
@@ -110,9 +113,16 @@ vi.mock(import("./passages/passageState"), async (original) => ({
   })) as never,
   usePassageBranchChildren: ((ref: ScopedThreadRef | null) => ({
     data: branchQueries.children,
-    error: null,
-    refresh: () => {},
+    error: branchQueries.childrenError,
+    refresh: branchQueries.refreshChildren,
     target: ref === null ? null : { cwd: "/repo", threadId: ref.threadId },
+  })) as never,
+  usePassageThreadTarget: (() => ({
+    thread: null,
+    title: null,
+    missing: branchQueries.missing,
+    available: !branchQueries.missing,
+    error: null,
   })) as never,
   usePassageBranchOrigin: ((ref: ScopedThreadRef | null) => ({
     data: branchQueries.origin,
@@ -3127,9 +3137,9 @@ describe("MessagesTimeline passages", () => {
     expect(onCiteAssistantText).not.toHaveBeenCalled();
   });
 
-  it("offers no Branch where the view cannot fork, such as an embedded chat", async () => {
+  it("offers New from an embedded chat even without the native fork button", async () => {
     passageQuery.data = null;
-    const text = "Embedded chats keep notes but do not branch.";
+    const text = "Embedded chats can start a fresh passage branch.";
     const { onForkFromRun: _embeddedCannotFork, ...props } = baseProps();
     await using screen = await renderElement(
       <MessagesTimeline
@@ -3144,54 +3154,103 @@ describe("MessagesTimeline passages", () => {
       .toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Branch a new chat from the selection" }))
-      .not.toBeInTheDocument();
+      .toBeVisible();
+    await page.getByRole("button", { name: "Branch a new chat from the selection" }).click();
+    await page
+      .getByRole("textbox", { name: "Question for the branch" })
+      .fill("Explain this passage");
+    await expect
+      .element(page.getByRole("button", { name: "Continue", exact: true }))
+      .toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "New", exact: true })).toBeEnabled();
   });
 
-  it("marks a passage that started a branch and links each way after a reload", async () => {
-    const text = "First, cache the parsed config once. Then reuse it.";
-    const record = {
-      kind: "t4.passage-branch",
-      version: 1,
-      mode: "continue",
-      environmentId: "environment-local",
-      parentThreadId: "source-thread",
-      childThreadId: "branch-thread",
-      anchor: {
-        messageId: "answer",
-        quote: "cache the parsed config",
-        start: 7,
-        end: 30,
-        prefix: "First, ",
-        suffix: " once. Then reuse it.",
-      },
-      forkedFrom: { threadId: "source-thread", runId: "run-1" },
-      createdAt: CREATED_AT,
-    };
-    branchQueries.children = { branches: [record] };
-    branchQueries.origin = { branch: { ...record, parentThreadId: "grand-source" }, linked: false };
+  it.each([false, true])(
+    "shows passage branch links with confirmed missing=%s",
+    async (missing) => {
+      branchQueries.missing = missing;
+      const text = "First, cache the parsed config once. Then reuse it.";
+      const record = {
+        kind: "t4.passage-branch",
+        version: 1,
+        mode: "continue",
+        environmentId: "environment-local",
+        parentThreadId: "source-thread",
+        childThreadId: "branch-thread",
+        anchor: {
+          messageId: "answer",
+          quote: "cache the parsed config",
+          start: 7,
+          end: 30,
+          prefix: "First, ",
+          suffix: " once. Then reuse it.",
+        },
+        forkedFrom: { threadId: "source-thread", runId: "run-1" },
+        createdAt: CREATED_AT,
+      };
+      branchQueries.children = { branches: [record] };
+      branchQueries.origin = {
+        branch: { ...record, parentThreadId: "grand-source" },
+        linked: false,
+      };
+      onTestFinished(() => {
+        branchQueries.children = null;
+        branchQueries.origin = null;
+        branchQueries.missing = false;
+      });
+      await using _screen = await renderTimeline([message(text, { role: "assistant" }, "answer")], {
+        onCiteAssistantText: () => true,
+      });
+      await vi.waitFor(() => {
+        const ranges = [...(CSS.highlights.get("t4-passage-branch") ?? [])] as Range[];
+        expect(ranges.map((range) => range.toString())).toEqual(["cache the parsed config"]);
+      });
+      if (missing) {
+        await expect.element(page.getByText("Branch unavailable")).toBeVisible();
+        await expect.element(page.getByText("Source unavailable")).toBeVisible();
+        await expect
+          .element(page.getByRole("button", { name: "Open branch cache the parsed config" }))
+          .toBeDisabled();
+        await expect
+          .element(page.getByRole("link", { name: /^Go to the source passage/ }))
+          .not.toBeInTheDocument();
+        return;
+      }
+      const chip = page.getByRole("link", { name: "Open branch cache the parsed config" });
+      await expect.element(chip).toHaveAttribute("href", "/environment-local/branch-thread");
+      // This thread is itself a branch whose source never got its pointer: it says so and repairs.
+      const source = page.getByRole("link", { name: /^Go to the source passage/ });
+      await expect
+        .element(source)
+        .toHaveAttribute(
+          "href",
+          expect.stringMatching(/^\/environment-local\/grand-source#assistant-citation=/),
+        );
+      await expect
+        .element(page.getByText("The source does not list this branch yet."))
+        .toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Repair link" })).toBeVisible();
+    },
+  );
+
+  it("shows one branch read error with retry rather than implying there are no branches", async () => {
+    branchQueries.childrenError = "The branch directory could not be read.";
     onTestFinished(() => {
-      branchQueries.children = null;
-      branchQueries.origin = null;
+      branchQueries.childrenError = null;
     });
-    await using _screen = await renderTimeline([message(text, { role: "assistant" }, "answer")], {
-      onCiteAssistantText: () => true,
-    });
-    await vi.waitFor(() => {
-      const ranges = [...(CSS.highlights.get("t4-passage-branch") ?? [])] as Range[];
-      expect(ranges.map((range) => range.toString())).toEqual(["cache the parsed config"]);
-    });
-    const chip = page.getByRole("link", { name: "Open branch cache the parsed config" });
-    await expect.element(chip).toHaveAttribute("href", "/environment-local/branch-thread");
-    // This thread is itself a branch whose source never got its pointer: it says so and repairs.
-    const source = page.getByRole("link", { name: /^Go to the source passage/ });
-    await expect
-      .element(source)
-      .toHaveAttribute(
-        "href",
-        expect.stringMatching(/^\/environment-local\/grand-source#assistant-citation=/),
-      );
-    await expect.element(page.getByText("The source does not list this branch yet.")).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Repair link" })).toBeVisible();
+    await using screen = await renderTimeline(
+      [
+        message("First answer", { role: "assistant" }, "answer"),
+        message("Second answer", { role: "assistant" }, "answer-2"),
+      ],
+      { onCiteAssistantText: () => true },
+    );
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    const alerts = screen.getByRole("alert").elements();
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]!.textContent).toContain("Could not load passage branches");
+    await screen.getByRole("button", { name: "Retry", exact: true }).click();
+    expect(branchQueries.refreshChildren).toHaveBeenCalled();
   });
 
   it("shows one note read error with retry and prevents a misleading save", async () => {
