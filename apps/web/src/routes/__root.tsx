@@ -63,6 +63,7 @@ import { readProject } from "../state/entities";
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
+import { isDemoMode } from "../demo/mode";
 
 export const Route = createRootRoute({
   beforeLoad: async ({ location }) => {
@@ -84,7 +85,11 @@ export const Route = createRootRoute({
       };
     }
 
-    if (isLocalEnvironmentDisabled() || isHostedStaticApp(new URL(window.location.href))) {
+    if (
+      isDemoMode() ||
+      isLocalEnvironmentDisabled() ||
+      isHostedStaticApp(new URL(window.location.href))
+    ) {
       return {
         authGateState: {
           status: "hosted-static",

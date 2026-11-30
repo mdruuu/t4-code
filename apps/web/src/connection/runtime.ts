@@ -1,4 +1,4 @@
-import { Connection } from "@t3tools/client-runtime/connection";
+import { Connection, ConnectionDriver } from "@t3tools/client-runtime/connection";
 import { ShellSnapshotLoader } from "@t3tools/client-runtime/state/shell";
 import {
   BoundedThreadSnapshotLoader,
@@ -14,6 +14,7 @@ import { isGuestPage } from "../guestPage";
 import * as Runtime from "../lib/runtime";
 import * as BackgroundActivityReporter from "../lib/backgroundActivityReporter";
 import * as ConnectionPlatform from "./platform";
+import { readDemoEnvironment } from "../demo/state";
 
 const layerProvidedConnectionPlatform = ConnectionPlatform.layer.pipe(Layer.provide(Runtime.layer));
 
@@ -23,6 +24,8 @@ const layerSnapshotLoader = Layer.mergeAll(
   ThreadHistoryController.layer,
   PullRequestDiffLoader.layer,
 );
+
+const demoEnvironment = readDemoEnvironment();
 
 type ConnectionLayerSource =
   | typeof Connection.layer
@@ -34,11 +37,13 @@ type ConnectionLayerSource =
 
 const layerProvidedClientConnection = layerSnapshotLoader.pipe(
   Layer.provideMerge(
-    Connection.layerWithOptions({
-      environmentThemes: true,
-      usageLimitSources: true,
-      usageLimitsCommand: true,
-    }),
+    demoEnvironment === null
+      ? Connection.layerWithOptions({
+          environmentThemes: true,
+          usageLimitSources: true,
+          usageLimitsCommand: true,
+        })
+      : Connection.layerWithDriver(Layer.succeed(ConnectionDriver, demoEnvironment.driver)),
   ),
   Layer.provideMerge(
     Layer.mergeAll(

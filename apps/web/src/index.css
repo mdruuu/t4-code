@@ -2730,3 +2730,26 @@ code {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+/* The demo ribbon sits above the real app, whose full-height surfaces otherwise fill the viewport. */
+html[data-t4-demo] {
+  --workspace-controls-top: 40px;
+}
+
+html[data-t4-demo] #root {
+  padding-top: 40px;
+}
+
+html[data-t4-demo] .h-dvh,
+html[data-t4-demo] .h-svh {
+  height: calc(100dvh - 40px);
+}
+
+html[data-t4-demo] .min-h-svh,
+html[data-t4-demo] .min-h-dvh {
+  min-height: calc(100dvh - 40px);
+}
+
+html[data-t4-demo] [data-slot="sidebar-container"] {
+  top: 40px;
+}

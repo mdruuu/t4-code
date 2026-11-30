@@ -75,6 +75,13 @@ export function layerWithOptions(options: RpcSession.RpcSessionOptions) {
   const layerDriver = ConnectionDriver.layer.pipe(
     Layer.provide(Layer.mergeAll(ConnectionResolver.layer, RpcSession.layer(options))),
   );
+  return layerWithDriver(layerDriver);
+}
+
+/** Allows a disposable client environment to reuse connection ownership without opening a socket. */
+export function layerWithDriver<E, R>(
+  layerDriver: Layer.Layer<ConnectionDriver.ConnectionDriver, E, R>,
+) {
   const layerRegistry = EnvironmentRegistry.layer.pipe(Layer.provide(layerDriver));
   const layerOnboarding = ConnectionOnboarding.layer.pipe(Layer.provide(layerRegistry));
   const layerConnectionServices = Layer.mergeAll(

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 const mocks = vi.hoisted(() => ({ showBootError: vi.fn().mockName("showBootError") }));
 
 vi.mock("./lib/bootError", () => ({ showBootError: mocks.showBootError }));
+vi.mock("./demo/browser", () => ({ installDemoBrowser: () => {} }));
 
 // Mirrors Vite's build preload helper when main's CSS or JS chunk fails to load.
 vi.mock("./main", () => {
@@ -32,13 +33,13 @@ function createStorageStub(initial: Record<string, string> = {}): Storage {
   };
 }
 
-async function bootWithFailingMainChunk(storage: Storage) {
+async function bootWithFailingMainChunk(storage: Storage, pathname = "/") {
   vi.resetModules();
   mocks.showBootError.mockClear();
   const reload = vi.fn().mockName("location.reload");
   vi.stubGlobal(
     "window",
-    Object.assign(new EventTarget(), { sessionStorage: storage, location: { reload } }),
+    Object.assign(new EventTarget(), { sessionStorage: storage, location: { reload, pathname } }),
   );
   try {
     const { boot } = await import("./bootstrap");
@@ -50,6 +51,11 @@ async function bootWithFailingMainChunk(storage: Storage) {
 }
 
 describe("bootstrap", () => {
+  it("surfaces a failed demo chunk without auto-reloading its disposable session forever", async () => {
+    const { reload, showBootError } = await bootWithFailingMainChunk(createStorageStub(), "/demo");
+    expect(reload).not.toHaveBeenCalled();
+    expect(showBootError).toHaveBeenCalledTimes(1);
+  });
   it("reloads once instead of showing the boot error when the main chunk fails to load", async () => {
     const { reload, showBootError } = await bootWithFailingMainChunk(createStorageStub());
 

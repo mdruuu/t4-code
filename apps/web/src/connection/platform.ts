@@ -65,6 +65,7 @@ import * as ConnectionStorage from "./storage";
 import { browserThreadTriageOutboxStore } from "./threadTriageOutboxStore";
 import { clientPresentationMetadata } from "./clientMetadata";
 import { m } from "../i18n/messages";
+import { readDemoEnvironment } from "../demo/state";
 
 let nextObservedRpcRequestId = 0;
 
@@ -672,6 +673,12 @@ export function secondaryRegistrationsToRetainAfterTopologyRead(
 const layerPlatformConnectionSource = Layer.effect(
   PlatformConnectionSource.PlatformConnectionSource,
   Effect.gen(function* () {
+    const demo = readDemoEnvironment();
+    if (demo !== null) {
+      return PlatformConnectionSource.PlatformConnectionSource.of({
+        registrations: Stream.make([demo.registration]),
+      });
+    }
     if (isHostedStaticApp() || isLocalEnvironmentDisabled()) {
       return PlatformConnectionSource.PlatformConnectionSource.of({
         registrations: Stream.empty,

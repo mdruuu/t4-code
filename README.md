@@ -30,6 +30,18 @@ This starts only the web client. Then pair it with T3 Code once:
 Opening `http://localhost:5733/pair?host=<backend URL>#token=<token>` also works. Pairing is per
 browser and per origin, so keep using the same URL. Nothing is baked into the build.
 
+## Demo mode
+
+Open **http://localhost:5733/demo**, or choose **Try demo mode** on the connection screen. No pairing
+is needed. The normal chat UI opens with sample answers, notes and linked Continue/New branches.
+You can send messages for simulated replies, add notes, create branches and try the outline and
+navigation. No agent runs and no project files are written.
+
+Everything in a demo tab lives in memory, including its browser storage. **Reset demo** or a page
+reload restores the samples and discards your changes. **Exit demo** returns to the paired client;
+its connections and data are separate. Code changes still hot reload. This mode is for UX work;
+real providers, terminals, git and external integrations need a paired backend.
+
 ## Passage notes
 
 Select text in an answer and choose **Note** next to **Cite** to mark it and keep an optional

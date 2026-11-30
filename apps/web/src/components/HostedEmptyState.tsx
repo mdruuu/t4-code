@@ -18,6 +18,7 @@ import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
+import { openDemo } from "../demo/mode";
 
 /** Home screen for the hosted app before any computer is added. */
 export function HostedEmptyState() {
@@ -51,6 +52,14 @@ export function HostedEmptyState() {
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
+            <div className="mb-3 flex flex-col items-center gap-2">
+              <Button variant="outline" onClick={openDemo}>
+                <T>Try demo mode</T>
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                <T>Sample chats, no connection needed. Everything resets on reload.</T>
+              </p>
+            </div>
             {localEnvironmentOff ? (
               <Button render={<Link to="/settings/connections" />} size="sm">
                 <T>Open Environments</T>

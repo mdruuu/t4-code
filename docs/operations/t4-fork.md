@@ -35,6 +35,12 @@ unchanged; T3 Code's name and marks belong to its owners (see [TRADEMARK.md](../
 
 ## Pairing
 
+For disposable UX work, open `/demo` on the same frontend. Its bootstrap installs memory-backed
+browser storage before app stores initialize and injects an in-process connection driver. The
+ordinary UI and stock file/command interfaces are reused; no server starts. Reloading always seeds
+a new environment. Normal tabs retain their native storage and pairing. Keep demo fixtures and
+adapters under `apps/web/src/demo`; this is not another server API or persistence format.
+
 `vp run t4` serves `http://localhost:5733` (`--port` overrides; Vite uses a strict port, so a busy
 port fails instead of moving, which would break the origin match). The stock first-run screen's
 **Add pairing link** opens **Settings → Environments**; **Add environment** accepts the whole T3
@@ -192,6 +198,9 @@ T3's own menu. Record `thread show --json` run ordinals and the mock's prompt co
 they must not change.
 
 Focused automated checks:
+
+- `vp run scenarios scenarios/t4-demo.e2e.ts --target web --no-cache` (notes, both branch modes,
+  reset, and preservation of a normal chat and its native localStorage/IndexedDB data)
 
 - `vp test run packages/client-runtime/src/state/passageNotes.test.ts packages/client-runtime/src/state/passageBranches.test.ts packages/client-runtime/src/state/passageOutline.test.ts scripts/t4-client.test.ts`
 - `vp test run apps/web/src/components/chat/MessagesTimeline.browser.test.tsx -t passages`
