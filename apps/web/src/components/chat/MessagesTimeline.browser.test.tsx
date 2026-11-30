@@ -97,6 +97,10 @@ const branchQueries = vi.hoisted(() => ({
   childrenError: null as string | null,
   refreshChildren: vi.fn(),
   missing: false,
+  // Other threads on the path, by id; an absent origin reads as a root.
+  originAt: {} as Record<string, unknown>,
+  childrenAt: {} as Record<string, unknown>,
+  titles: {} as Record<string, string>,
 }));
 vi.mock(import("./passages/passageState"), async (original) => ({
   ...(await original()),
@@ -117,12 +121,22 @@ vi.mock(import("./passages/passageState"), async (original) => ({
     refresh: branchQueries.refreshChildren,
     target: ref === null ? null : { cwd: "/repo", threadId: ref.threadId },
   })) as never,
-  usePassageThreadTarget: (() => ({
+  usePassageThreadTarget: ((ref: ScopedThreadRef | null) => ({
     thread: null,
-    title: null,
+    title: (ref && branchQueries.titles[ref.threadId]) ?? null,
     missing: branchQueries.missing,
     available: !branchQueries.missing,
     error: null,
+  })) as never,
+  usePassageBranchOriginAt: ((_environmentId: unknown, _cwd: unknown, threadId: string) => ({
+    data: branchQueries.originAt[threadId] ?? { branch: null, linked: false, invalid: false },
+    error: null,
+    refresh: () => {},
+  })) as never,
+  usePassageBranchChildrenAt: ((_environmentId: unknown, _cwd: unknown, threadId: string) => ({
+    data: branchQueries.childrenAt[threadId] ?? { branches: [] },
+    error: null,
+    refresh: () => {},
   })) as never,
   usePassageBranchOrigin: ((ref: ScopedThreadRef | null) => ({
     data: branchQueries.origin,
@@ -3232,6 +3246,64 @@ describe("MessagesTimeline passages", () => {
       await expect.element(page.getByRole("button", { name: "Repair link" })).toBeVisible();
     },
   );
+
+  it("walks a nested branch path, stops at a loop, and steps between branches of one passage", async () => {
+    const anchor = {
+      messageId: "answer",
+      quote: "cache the parsed config",
+      start: 7,
+      end: 30,
+      prefix: "First, ",
+      suffix: " once.",
+    };
+    const record = (parent: string, child: string, minute: number) => ({
+      kind: "t4.passage-branch",
+      version: 1,
+      mode: "new",
+      environmentId: "environment-local",
+      parentThreadId: parent,
+      childThreadId: child,
+      anchor,
+      forkedFrom: null,
+      createdAt: `2026-11-29T10:0${minute}:00.000Z`,
+    });
+    const leaf = record("mid", "leaf", 2);
+    branchQueries.origin = { branch: leaf, linked: true, invalid: false };
+    // `root` claims to branch from `leaf`, which would walk forever.
+    branchQueries.originAt = {
+      mid: { branch: record("root", "mid", 0), linked: true, invalid: false },
+      root: { branch: record("leaf", "root", 1), linked: true, invalid: false },
+    };
+    branchQueries.childrenAt = { mid: { branches: [record("mid", "sibling", 1), leaf] } };
+    branchQueries.titles = { root: "Root chat", mid: "Middle chat", sibling: "Earlier branch" };
+    onTestFinished(() => {
+      branchQueries.origin = null;
+      branchQueries.originAt = {};
+      branchQueries.childrenAt = {};
+      branchQueries.titles = {};
+    });
+    await using screen = await renderTimeline(
+      [message("A reply.", { role: "assistant" }, "reply")],
+      {
+        routeThreadKey: "environment-local:leaf",
+        onCiteAssistantText: () => true,
+      },
+    );
+    const path = page.getByRole("navigation", { name: "Branch path" });
+    await expect.element(path.getByText("Earlier path loops back")).toBeVisible();
+    expect(path.element().textContent).toMatch(/Earlier path loops back.*Root chat.*Middle chat/);
+    await expect
+      .element(page.getByRole("group", { name: "Branches of this passage" }))
+      .toHaveTextContent("2 of 2");
+    await expect
+      .element(page.getByRole("link", { name: "Open branch Earlier branch" }))
+      .toHaveAttribute("href", "/environment-local/sibling");
+
+    // An ancestor returns to the passage that led down the path, through the citation route.
+    await path.getByRole("button", { name: /^Back to the passage in Root chat/ }).click();
+    expect(screen.router?.state.location.pathname).toBe("/environment-local/root");
+    expect(screen.router?.state.location.hash).toMatch(/^assistant-citation=/);
+  });
 
   it("shows one branch read error with retry rather than implying there are no branches", async () => {
     branchQueries.childrenError = "The branch directory could not be read.";

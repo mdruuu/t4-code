@@ -4,9 +4,8 @@ import {
   type PassageBranch,
   type PassageBranchMode,
 } from "@t3tools/client-runtime/state/passage-branches";
-import type { PassageSelection } from "@t3tools/client-runtime/state/passage-notes";
 import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
-import { MessageId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import { ThreadId, type MessageId, type ScopedThreadRef } from "@t3tools/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { GitBranchIcon, GitForkIcon, Link2OffIcon } from "lucide-react";
@@ -21,6 +20,12 @@ import { buildThreadRouteParams } from "../../../threadRoutes";
 import { Button } from "../../ui/button";
 import { Textarea } from "../../ui/textarea";
 import { observePassageHighlights, usePassageDraftHighlight } from "./passageHighlights";
+import {
+  PassageAncestorCrumbs,
+  PassageSiblingStepper,
+  passageOfBranch,
+  preview,
+} from "./PassageNavigation";
 import {
   citationOfPassage,
   usePassageBranchChildren,
@@ -38,22 +43,6 @@ type BranchDraft = Extract<PassageDraft, { kind: "branch" }>;
 type ContinueBlocked = ReturnType<typeof passageBranchContinueBlock>;
 
 const EMPTY_BRANCHES: ReadonlyArray<PassageBranch> = [];
-
-function preview(text: string, limit = 48) {
-  const flat = text.replace(/\s+/g, " ").trim();
-  return flat.length <= limit ? flat : `${flat.slice(0, limit - 1)}…`;
-}
-
-function passageOfBranch(branch: PassageBranch): PassageSelection {
-  return {
-    messageId: MessageId.make(branch.anchor.messageId),
-    text: branch.anchor.quote,
-    start: branch.anchor.start,
-    end: branch.anchor.end,
-    prefix: branch.anchor.prefix,
-    suffix: branch.anchor.suffix,
-  };
-}
 
 export function PassageBranchCard({
   draft,
@@ -241,6 +230,15 @@ export function PassageBranchOrigin({ threadRef }: { readonly threadRef: ScopedT
       </OriginLane>
     );
   }
+  if (query.data?.invalid === true) {
+    return (
+      <OriginLane>
+        <div role="status" className="rounded border px-3 py-1.5 text-xs text-muted-foreground">
+          <T>This chat's branch link file is unreadable, so where it came from is unknown.</T>
+        </div>
+      </OriginLane>
+    );
+  }
   if (branch === null || parentRef === null || query.target === null) return null;
   const citation = citationOfPassage(parentRef, passageOfBranch(branch));
   const cwd = query.target.cwd;
@@ -258,37 +256,49 @@ export function PassageBranchOrigin({ threadRef }: { readonly threadRef: ScopedT
         <span className="text-muted-foreground">
           {branch.mode === "continue" ? <T>Continued from</T> : <T>New chat from</T>}
         </span>
-        {!target.available ? (
-          <span className="text-muted-foreground" aria-description={target.error ?? undefined}>
-            {target.missing || target.error !== null ? (
-              <T>Source unavailable</T>
-            ) : (
-              <T>Checking source…</T>
-            )}
-          </span>
-        ) : (
-          <Link
-            {...assistantCitationRoute(citation, parent)}
-            onClick={(event) => {
-              if (
-                event.button !== 0 ||
-                event.metaKey ||
-                event.ctrlKey ||
-                event.shiftKey ||
-                event.altKey
-              )
-                return;
-              event.preventDefault();
-              void navigate(assistantCitationNavigation(citation, parent));
-            }}
-            aria-label={gt("Go to the source passage: {quote}", {
-              quote: preview(branch.anchor.quote, 80),
-            })}
-            className="min-w-0 max-w-full truncate font-medium text-foreground underline-offset-2 hover:underline"
-          >
-            {target.title ?? gt("source thread")} · “{preview(branch.anchor.quote, 64)}”
-          </Link>
-        )}
+        <nav
+          aria-label={gt("Branch path")}
+          className="flex min-w-0 max-w-full flex-wrap items-center gap-x-1 gap-y-0.5"
+        >
+          <PassageAncestorCrumbs
+            environmentId={threadRef.environmentId}
+            cwd={cwd}
+            threadId={branch.parentThreadId}
+            visited={[threadRef.threadId]}
+          />
+          {!target.available ? (
+            <span className="text-muted-foreground" aria-description={target.error ?? undefined}>
+              {target.missing || target.error !== null ? (
+                <T>Source unavailable</T>
+              ) : (
+                <T>Checking source…</T>
+              )}
+            </span>
+          ) : (
+            <Link
+              {...assistantCitationRoute(citation, parent)}
+              onClick={(event) => {
+                if (
+                  event.button !== 0 ||
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.shiftKey ||
+                  event.altKey
+                )
+                  return;
+                event.preventDefault();
+                void navigate(assistantCitationNavigation(citation, parent));
+              }}
+              aria-label={gt("Go to the source passage: {quote}", {
+                quote: preview(branch.anchor.quote, 80),
+              })}
+              className="min-w-0 max-w-full truncate font-medium text-foreground underline-offset-2 hover:underline"
+            >
+              {target.title ?? gt("source thread")} · “{preview(branch.anchor.quote, 64)}”
+            </Link>
+          )}
+        </nav>
+        <PassageSiblingStepper environmentId={threadRef.environmentId} cwd={cwd} branch={branch} />
         {query.data?.linked === false ? (
           <span className="flex items-center gap-1.5 text-muted-foreground">
             <Link2OffIcon aria-hidden className="size-3.5" />

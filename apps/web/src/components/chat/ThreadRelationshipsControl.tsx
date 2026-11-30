@@ -28,6 +28,7 @@ import {
   canDetachThreadProviderSession,
   resolveLatestMergeBackRun,
 } from "@t3tools/client-runtime/state/thread-workflows";
+import { overlayPassageBranchRelationships } from "@t3tools/client-runtime/state/passage-branches";
 import {
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
@@ -50,6 +51,7 @@ import {
   BotIcon,
   ChevronDownIcon,
   CornerLeftUpIcon,
+  GitBranchIcon,
   GitForkIcon,
   MessagesSquareIcon,
   MoreHorizontalIcon,
@@ -89,6 +91,14 @@ import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadR
 import { ThreadLineageWorkflowRow } from "./ThreadLineageWorkflowRow";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { openSideThread, resolveThreadOpenRoute } from "../../lib/sideChatPane";
+import {
+  PassageCurrentOutline,
+  PassageOutlineDisclosure,
+  usePassageNavigation,
+  useThreadPassageOutline,
+} from "./passages/PassageOutline";
+import { passageOfBranch, preview } from "./passages/PassageNavigation";
+import { usePassageRelationships } from "./passages/passageState";
 
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -136,7 +146,7 @@ function ThreadLineageRowList(props: {
         ref={listRef}
         tabIndex={-1}
         aria-label={gt("Related threads")}
-        className="m-0 max-h-[13.5rem] list-none overflow-y-auto p-0 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70 has-data-workflow-expanded:max-h-[min(28rem,55dvh)]"
+        className="m-0 max-h-[13.5rem] list-none overflow-y-auto p-0 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70 has-data-workflow-expanded:max-h-[min(28rem,55dvh)] has-data-passage-outline-expanded:max-h-[min(28rem,55dvh)]"
       >
         {props.children}
       </ul>
@@ -523,6 +533,9 @@ export function ThreadRelationshipsPanel(props: {
       : null;
   const parentProjection = useQuietThreadProjection(parentRef)?.projection;
   const navigate = useNavigate();
+  const goToPassage = usePassageNavigation();
+  const passageLinks = usePassageRelationships(ref);
+  const currentOutline = useThreadPassageOutline(ref);
   const trigger = useSideThreadTrigger();
   const mergeBack = useAtomCommand(threadEnvironment.mergeBack);
   const stopSession = useAtomCommand(threadEnvironment.stopSession);
@@ -578,7 +591,16 @@ export function ThreadRelationshipsPanel(props: {
     ...relationshipShells,
     ...(archivedShells ?? []),
   ];
-  const graph = deriveThreadRelationshipGraph({ threads: shells, projection });
+  // T4 passage links join as client-only edges; native lineage keeps its own rows.
+  const passageOverlay = overlayPassageBranchRelationships({
+    graph: deriveThreadRelationshipGraph({ threads: shells, projection }),
+    threadId: props.threadId,
+    origin: passageLinks.origin,
+    children: passageLinks.children,
+    shells: passageLinks.shells,
+  });
+  const graph = passageOverlay.graph;
+  const outlineCount = currentOutline?.entries.length ?? 0;
   const isHiddenRelation = (threadId: ThreadId) =>
     hiddenKeys.has(threadKey({ environmentId: props.environmentId, threadId }));
   // While hiding, an unloaded parent, fork or transfer may be hidden; unloaded subagent
@@ -613,6 +635,7 @@ export function ThreadRelationshipsPanel(props: {
     .filter(
       ({ threadId, edge }) =>
         !relationshipShells.some((thread) => thread.id === threadId) &&
+        !passageLinks.shells.some((thread) => thread.id === threadId) &&
         (edge.kind !== "subagent" || !subagentsByThreadId.get(threadId)?.title),
     )
     .map(({ threadId }) => threadId);
@@ -679,7 +702,8 @@ export function ThreadRelationshipsPanel(props: {
 
   const lineageVisible =
     props.showLineage &&
-    (related.length > 0 ||
+    (outlineCount > 0 ||
+      related.length > 0 ||
       active.length > 0 ||
       previous.length > 0 ||
       runningCount > 0 ||
@@ -809,17 +833,24 @@ export function ThreadRelationshipsPanel(props: {
     const isSubagent = edge.kind === "subagent";
     const isMergeTarget = threadId === mergeTargetThreadId;
     const isParent = isParentThreadRelationship(edge, props.threadId);
+    const passageLink = passageOverlay.passages.get(threadId);
+    // A Continue's native parent may only own the forked run; the passage source is the parent.
+    const forkSource = passageOverlay.forkSources.has(threadId);
     const rowStatus =
       (isParent && threadId === parentRef?.threadId
         ? (node?.thread?.activityRunStatus ?? parentNativeStatus)
         : undefined) ?? threadRelationshipRowStatus(graph, { threadId, edge });
-    const RelationshipIcon = isParent
-      ? CornerLeftUpIcon
-      : isSubagent
-        ? BotIcon
-        : node?.thread?.lineage.sideChat === true
-          ? MessagesSquareIcon
-          : GitForkIcon;
+    const RelationshipIcon = forkSource
+      ? GitForkIcon
+      : passageLink?.role === "branch" && passageLink.branch.mode === "new"
+        ? GitBranchIcon
+        : isParent
+          ? CornerLeftUpIcon
+          : isSubagent
+            ? BotIcon
+            : node?.thread?.lineage.sideChat === true
+              ? MessagesSquareIcon
+              : GitForkIcon;
 
     const projectedAgent = isSubagent && !isParent ? subagentsByThreadId.get(threadId) : undefined;
     const workflowGroup =
@@ -864,11 +895,26 @@ export function ThreadRelationshipsPanel(props: {
       : "";
     const project = projects.find((project) => project.id === node?.thread?.projectId);
     const isSideChat = node?.thread?.lineage.sideChat === true && !isParent;
-    const hint = relationshipHint(edge, props.threadId, isSideChat, m);
+    const hint = passageLink
+      ? passageLink.role === "source"
+        ? gt("Back to the passage “{quote}”", { quote: preview(passageLink.branch.anchor.quote) })
+        : gt("Open the branch from “{quote}”", { quote: preview(passageLink.branch.anchor.quote) })
+      : forkSource
+        ? gt("Open the chat whose run this one continued")
+        : relationshipHint(edge, props.threadId, isSideChat, m);
     const openProps =
-      isSideChat || (isSubagent && !isParent)
-        ? trigger((intent) => openSideThreadRow(threadId, intent))
-        : { onClick: () => openThread(threadId) };
+      passageLink?.role === "source"
+        ? {
+            onClick: () =>
+              goToPassage(
+                scopeThreadRef(props.environmentId, threadId),
+                passageOfBranch(passageLink.branch),
+                node?.thread ?? null,
+              ),
+          }
+        : isSideChat || (isSubagent && !isParent)
+          ? trigger((intent) => openSideThreadRow(threadId, intent))
+          : { onClick: () => openThread(threadId) };
     const RelationshipPopup = agent ? ThreadHoverCardPopup : TooltipPopup;
     const relationshipTooltip = agent ? (
       <SubagentTooltipContent
@@ -966,8 +1012,12 @@ export function ThreadRelationshipsPanel(props: {
         />
       );
     }
-    return (
-      <li key={threadId} className="group relative flex h-8 items-center rounded-lg">
+    const rowItem = (outlineToggle: ReactNode) => (
+      // The row is full width; letting it flex leaves room for the outline toggle beside it.
+      <li
+        key={threadId}
+        className="group relative flex h-8 items-center rounded-lg [&>:first-child]:w-auto [&>:first-child]:min-w-0 [&>:first-child]:flex-1 [&>:first-child]:shrink"
+      >
         {isMergeTarget ? (
           <div className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}>
             <Tooltip>
@@ -979,7 +1029,7 @@ export function ThreadRelationshipsPanel(props: {
                     variant="ghost"
                     part="primary"
                     aria-label={`${threadTitle} ${threadRelationshipStatusLabel(rowStatus, m)}`}
-                    onClick={() => openThread(threadId)}
+                    {...openProps}
                   />
                 }
               >
@@ -1025,6 +1075,7 @@ export function ThreadRelationshipsPanel(props: {
         ) : (
           relationshipLink
         )}
+        {outlineToggle}
         {canStop && agent ? (
           <div className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
             <SharedTooltipTrigger
@@ -1056,6 +1107,17 @@ export function ThreadRelationshipsPanel(props: {
         ) : null}
       </li>
     );
+    if (isSubagent || isSideChat) return rowItem(null);
+    return (
+      <PassageOutlineDisclosure
+        key={threadId}
+        threadRef={scopeThreadRef(props.environmentId, threadId)}
+        thread={node?.thread ?? null}
+        title={threadTitle}
+      >
+        {rowItem}
+      </PassageOutlineDisclosure>
+    );
   };
 
   return (
@@ -1072,6 +1134,7 @@ export function ThreadRelationshipsPanel(props: {
           showHeading={
             runningCount > 0 ||
             canDetach ||
+            outlineCount > 0 ||
             related.length > 0 ||
             active.length > 0 ||
             remoteActive.length > 0 ||
@@ -1104,6 +1167,14 @@ export function ThreadRelationshipsPanel(props: {
             ) : null
           }
         >
+          {outlineCount > 0 ? (
+            <PassageCurrentOutline
+              key={scopedThreadKey(ref)}
+              threadRef={ref}
+              thread={currentThread ?? null}
+              count={outlineCount}
+            />
+          ) : null}
           {delegatedFrom === undefined ? null : (
             <ThreadLineageRowList hiddenCount={0} onShowMore={() => {}}>
               <DelegatedFromRow

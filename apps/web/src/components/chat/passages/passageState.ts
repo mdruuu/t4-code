@@ -1,4 +1,13 @@
-import type { AssistantCitation, ScopedThreadRef } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import { arrayElementsEqual } from "@t3tools/client-runtime/state/entities";
+import type {
+  AssistantCitation,
+  EnvironmentId,
+  OrchestrationV2ThreadShell,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import {
   createPassageNoteAtoms,
@@ -6,13 +15,17 @@ import {
   type PassageNotesTarget,
   type PassageSelection,
 } from "@t3tools/client-runtime/state/passage-notes";
-import { createPassageBranchAtoms } from "@t3tools/client-runtime/state/passage-branches";
+import {
+  createPassageBranchAtoms,
+  type PassageBranch,
+} from "@t3tools/client-runtime/state/passage-branches";
 import { create } from "zustand";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import { useProject, useQuietThreadShell } from "../../../state/entities";
 import { useEnvironmentQuery } from "../../../state/query";
 import { orchestrationEnvironment } from "../../../state/orchestration";
+import { environmentThreadShells } from "../../../state/threads";
 
 export const passageNotesStore = createPassageNoteAtoms(connectionAtomRuntime);
 export const passageBranchesStore = createPassageBranchAtoms(connectionAtomRuntime);
@@ -90,6 +103,84 @@ export function usePassageBranchOrigin(threadRef: ScopedThreadRef | null) {
       : passageBranchesStore.origin({ environmentId: threadRef.environmentId, input: target }),
   );
   return { target, ...query };
+}
+
+/**
+ * Another thread's branch link, read from the same project folder as the thread being viewed:
+ * a branch and every thread on its path share one project.
+ */
+export function usePassageBranchOriginAt(
+  environmentId: EnvironmentId,
+  cwd: string,
+  threadId: string | null,
+) {
+  return useEnvironmentQuery(
+    threadId === null
+      ? null
+      : passageBranchesStore.origin({ environmentId, input: { cwd, threadId } }),
+  );
+}
+
+/** The branches listed under another thread of the viewed thread's project. */
+export function usePassageBranchChildrenAt(
+  environmentId: EnvironmentId,
+  cwd: string,
+  threadId: string | null,
+) {
+  return useEnvironmentQuery(
+    threadId === null
+      ? null
+      : passageBranchesStore.children({ environmentId, input: { cwd, threadId } }),
+  );
+}
+
+const EMPTY_SHELLS: ReadonlyArray<OrchestrationV2ThreadShell> = [];
+const EMPTY_BRANCHES: ReadonlyArray<PassageBranch> = [];
+const EMPTY_SHELLS_ATOM = Atom.make(EMPTY_SHELLS).pipe(
+  Atom.withLabel("t4-passage-linked-shells:none"),
+);
+
+// Keyed by the ids, so a thread's linked rows subscribe to those shells only, not the whole list.
+const passageLinkedShellsAtom = Atom.family((key: string) => {
+  const { environmentId, threadIds } = JSON.parse(key) as {
+    readonly environmentId: EnvironmentId;
+    readonly threadIds: ReadonlyArray<string>;
+  };
+  let previous = EMPTY_SHELLS;
+  return Atom.make((get) => {
+    const next = threadIds.flatMap((threadId) => {
+      const shell = get(
+        environmentThreadShells.quietThreadShellAtom({
+          environmentId,
+          threadId: ThreadId.make(threadId),
+        }),
+      );
+      return shell === null ? [] : [shell.source];
+    });
+    if (arrayElementsEqual(previous, next)) return previous;
+    previous = next;
+    return next;
+  }).pipe(Atom.withLabel(`t4-passage-linked-shells:${key}`));
+});
+
+/** A thread's passage links for its Related threads rows: its source, its branches, their shells. */
+export function usePassageRelationships(threadRef: ScopedThreadRef) {
+  const origin = usePassageBranchOrigin(threadRef);
+  const children = usePassageBranchChildren(threadRef);
+  const source = origin.data?.branch ?? null;
+  const branches = children.data?.branches ?? EMPTY_BRANCHES;
+  const threadIds = [
+    ...(source === null ? [] : [source.parentThreadId]),
+    ...branches.map((branch) => branch.childThreadId),
+  ].sort();
+  const shells = useAtomValue(
+    threadIds.length === 0
+      ? EMPTY_SHELLS_ATOM
+      : passageLinkedShellsAtom(
+          JSON.stringify({ environmentId: threadRef.environmentId, threadIds }),
+        ),
+  );
+  return { origin: source, children: branches, shells };
 }
 
 export function passageOfCitation(citation: AssistantCitation): PassageSelection {

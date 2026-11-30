@@ -1,7 +1,9 @@
 import {
   type EnvironmentId,
+  type OrchestrationV2ThreadShell,
   type ProjectEntry,
   ProjectReadFileError,
+  ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -19,6 +21,7 @@ import {
   type PassageSelection,
 } from "./passageNotes.ts";
 import type { ThreadStructureVisibleTurnItem } from "./models.ts";
+import type { ThreadRelationshipGraph } from "./threadRelationships.ts";
 import { canForkProjectedAssistantItem } from "./threadWorkflows.ts";
 import {
   createAtomCommandScheduler,
@@ -269,14 +272,187 @@ export const readPassageBranchOrigin = Effect.fn("PassageBranches.origin")(funct
   });
   const branch =
     file.exists === false ? null : readPassageBranchFile(file, { childThreadId: target.threadId });
-  if (branch === null) return { branch: null, linked: false };
+  // A file that exists but does not validate is shown as unreadable, never followed.
+  if (branch === null) return { branch: null, linked: false, invalid: file.exists !== false };
   const link = yield* request(WS_METHODS.projectsReadFile, {
     cwd: target.cwd,
     relativePath: passageBranchLinkPath(branch.parentThreadId, branch.childThreadId),
     allowMissing: true,
   });
-  return { branch, linked: link.exists !== false };
+  return { branch, linked: link.exists !== false, invalid: false };
 });
+
+/** How far a branch path is walked before it is shown as cut off, whatever the files claim. */
+export const PASSAGE_BRANCH_PATH_LIMIT = 24;
+
+export type PassageAncestorStep =
+  | { readonly kind: "pending" }
+  | { readonly kind: "unreadable"; readonly error: string }
+  | { readonly kind: "invalid" }
+  | { readonly kind: "cycle" }
+  | { readonly kind: "limit" }
+  | { readonly kind: "root" }
+  | { readonly kind: "branch"; readonly parentThreadId: string; readonly branch: PassageBranch }
+  | { readonly kind: "native"; readonly parentThreadId: string };
+
+/**
+ * One step up a branch path. A passage origin wins over native lineage: a Continue branch's native
+ * parent is the run's owner, not the thread the passage was read in. Without an origin the native
+ * parent continues the path. `visited` holds the threads below this one, nearest first.
+ */
+export function passageAncestorStep(input: {
+  readonly threadId: string;
+  readonly visited: ReadonlyArray<string>;
+  readonly origin: {
+    readonly data: { readonly branch: PassageBranch | null; readonly invalid?: boolean } | null;
+    readonly error: string | null;
+  };
+  readonly nativeParentThreadId: string | null;
+}): PassageAncestorStep {
+  if (input.visited.length >= PASSAGE_BRANCH_PATH_LIMIT) return { kind: "limit" };
+  if (input.origin.error !== null) return { kind: "unreadable", error: input.origin.error };
+  if (input.origin.data === null) return { kind: "pending" };
+  const seen = (threadId: string) =>
+    threadId === input.threadId || input.visited.includes(threadId);
+  const branch = input.origin.data.branch;
+  if (branch !== null) {
+    return seen(branch.parentThreadId)
+      ? { kind: "cycle" }
+      : { kind: "branch", parentThreadId: branch.parentThreadId, branch };
+  }
+  if (input.origin.data.invalid === true) return { kind: "invalid" };
+  if (input.nativeParentThreadId === null) return { kind: "root" };
+  return seen(input.nativeParentThreadId)
+    ? { kind: "cycle" }
+    : { kind: "native", parentThreadId: input.nativeParentThreadId };
+}
+
+/** Whether two branches start from the same passage: one response, overlapping selections. */
+function samePassage(left: PassageBranch, right: PassageBranch): boolean {
+  if (left.anchor.messageId !== right.anchor.messageId) return false;
+  return (
+    left.anchor.quote === right.anchor.quote ||
+    (left.anchor.start < right.anchor.end && right.anchor.start < left.anchor.end)
+  );
+}
+
+/**
+ * The branches of `branch`'s source passage, oldest first, with `branch` among them even when the
+ * source's pointer to it is missing.
+ */
+export function passageBranchSiblings(
+  children: ReadonlyArray<PassageBranch>,
+  branch: PassageBranch,
+): { readonly siblings: ReadonlyArray<PassageBranch>; readonly index: number } {
+  const siblings = children.filter(
+    (child) => child.childThreadId !== branch.childThreadId && samePassage(child, branch),
+  );
+  const ordered = [...siblings, branch].sort(
+    (left, right) =>
+      left.createdAt.localeCompare(right.createdAt) ||
+      left.childThreadId.localeCompare(right.childThreadId),
+  );
+  return { siblings: ordered, index: ordered.indexOf(branch) };
+}
+
+/** A thread's native parent as its relationship graph reads it. */
+export function nativeParentThreadId(
+  thread: Pick<OrchestrationV2ThreadShell, "forkedFrom" | "lineage"> | null,
+): ThreadId | null {
+  if (thread === null) return null;
+  return thread.forkedFrom?.type === "run"
+    ? thread.forkedFrom.threadId
+    : thread.lineage.parentThreadId;
+}
+
+export interface PassageRelationshipOverlay {
+  readonly graph: ThreadRelationshipGraph;
+  /** The passage link behind a row: this thread's source, or a branch started here. */
+  readonly passages: ReadonlyMap<
+    ThreadId,
+    { readonly role: "source" | "branch"; readonly branch: PassageBranch }
+  >;
+  /** Native parents that only own the forked run; the passage source is this thread's parent. */
+  readonly forkSources: ReadonlySet<ThreadId>;
+}
+
+/**
+ * Adds passage links to a thread's native relationship graph as client-only edges. A link native
+ * lineage already has (a Continue from this thread's own run) is not repeated; it only gains its
+ * passage. Shells come from the caller in the same precedence as the native graph's.
+ */
+export function overlayPassageBranchRelationships(input: {
+  readonly graph: ThreadRelationshipGraph;
+  readonly threadId: ThreadId;
+  readonly origin: PassageBranch | null;
+  readonly children: ReadonlyArray<PassageBranch>;
+  readonly shells: ReadonlyArray<OrchestrationV2ThreadShell>;
+}): PassageRelationshipOverlay {
+  const nodes = new Map(input.graph.nodes);
+  const edges = [...input.graph.edges];
+  const passages = new Map<
+    ThreadId,
+    { readonly role: "source" | "branch"; readonly branch: PassageBranch }
+  >();
+  const forkSources = new Set<ThreadId>();
+  const shellOf = (threadId: ThreadId) =>
+    nodes.get(threadId)?.thread ?? input.shells.find((shell) => shell.id === threadId) ?? null;
+  const ensureNode = (threadId: ThreadId) => {
+    const existing = nodes.get(threadId);
+    if (existing?.thread) return;
+    const thread = input.shells.find((shell) => shell.id === threadId) ?? null;
+    nodes.set(threadId, { threadId, thread, missing: thread === null });
+  };
+  const statusOf = (threadId: ThreadId) => {
+    const thread = shellOf(threadId);
+    return thread?.activityRunStatus ?? thread?.status ?? null;
+  };
+  const hasEdge = (source: ThreadId, target: ThreadId) =>
+    edges.some(
+      (edge) =>
+        edge.kind !== "transfer" &&
+        edge.sourceThreadId === source &&
+        edge.targetThreadId === target,
+    );
+
+  if (input.origin !== null) {
+    const parent = ThreadId.make(input.origin.parentThreadId);
+    passages.set(parent, { role: "source", branch: input.origin });
+    for (const edge of edges) {
+      if (
+        edge.kind !== "transfer" &&
+        edge.targetThreadId === input.threadId &&
+        edge.sourceThreadId !== parent
+      ) {
+        forkSources.add(edge.sourceThreadId);
+      }
+    }
+    if (!hasEdge(parent, input.threadId)) {
+      ensureNode(parent);
+      // Listed first so the source is this thread's row for the parent, ahead of the run owner.
+      edges.unshift({
+        sourceThreadId: parent,
+        targetThreadId: input.threadId,
+        kind: "fork",
+        status: statusOf(input.threadId),
+      });
+    }
+  }
+  for (const branch of input.children) {
+    const child = ThreadId.make(branch.childThreadId);
+    if (child === input.threadId || passages.has(child)) continue;
+    passages.set(child, { role: "branch", branch });
+    if (hasEdge(input.threadId, child)) continue;
+    ensureNode(child);
+    edges.push({
+      sourceThreadId: input.threadId,
+      targetThreadId: child,
+      kind: "fork",
+      status: statusOf(child),
+    });
+  }
+  return { graph: { nodes, edges }, passages, forkSources };
+}
 
 export interface PassageBranchWriteInput extends PassageBranchFile {
   readonly cwd: string;

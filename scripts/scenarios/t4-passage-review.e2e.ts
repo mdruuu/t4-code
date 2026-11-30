@@ -4,7 +4,7 @@ import { expect } from "e2e";
 import { test, WEB } from "./t3.ts";
 
 test(
-  "Passage notes persist without a turn, and a passage branch links both ways",
+  "Passage notes persist without a turn, and passage branches link both ways with a path",
   WEB,
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("passage-review");
@@ -110,5 +110,23 @@ test(
     await t3.open(parent);
     await expect(chip).toBeVisible();
     await app.screenshot("source-lists-branch");
+
+    // A branch of the branch shows its path; the first chat in it returns to the passage.
+    await chip.tap();
+    await expect(source).toBeVisible();
+    // The branch's own answer has finished once it offers a reply.
+    await expect(screen.getByRole("button", "Reply to this response")).toBeVisible();
+    await selectResponse();
+    await screen.getByRole("button", "Branch a new chat from the selection").tap();
+    await screen.getByRole("textbox", "Question for the branch").fill("And below that?");
+    await screen.getByRole("button", "New").tap();
+    const ancestor = screen.getByRole("button", /^Back to the passage in Review parent/);
+    await expect(ancestor).toBeVisible();
+    await app.screenshot("nested-branch-path");
+    await ancestor.tap();
+    await expect(chip).toBeVisible();
+    // Back returns to the chat read before, not to a browser entry such as the citation hash.
+    await screen.getByRole("button", /^Back to /).tap();
+    await expect(ancestor).toBeVisible();
   },
 );

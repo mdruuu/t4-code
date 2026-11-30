@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   relatedShells: [] as unknown[],
   threadTitles: {} as Record<string, string>,
   archivedThreads: [] as unknown[],
+  passage: { origin: null as unknown, children: [] as unknown[], shells: [] as unknown[] },
 }));
 
 vi.mock(import("../../state/query"), async (original) => ({
@@ -40,6 +41,14 @@ vi.mock(import("../../state/entities"), () => ({
   useProjects: (() => []) as never,
   useHiddenThreadKeys: (() => new Set()) as never,
   useAnyEnvironmentHiding: (() => false) as never,
+  useThreadHistory: (() => ({ hasMoreHistory: true, loading: false, error: null })) as never,
+  useThreadStatus: (() => "live") as never,
+  useTimelineVisibleTurnItems: ((ref: unknown) =>
+    ref === null
+      ? []
+      : ((state.projection as { visibleTurnItems?: unknown[] } | null)?.visibleTurnItems ??
+        [])) as never,
+  useThreadError: (() => null) as never,
 }));
 vi.mock(import("../../state/environments"), () => ({
   // The click rule reads the client setting, whose module asks for these.
@@ -56,6 +65,11 @@ vi.mock(import("../../lib/archivedThreadsState"), () => ({
   useArchivedThreadSnapshots: (() => ({
     snapshots: [{ environmentId: "environment", snapshot: { threads: state.archivedThreads } }],
   })) as never,
+}));
+// T4 passage links come from project files; each test names its own.
+vi.mock(import("./passages/passageState"), async (original) => ({
+  ...(await original()),
+  usePassageRelationships: (() => state.passage) as never,
 }));
 vi.mock(import("../../state/use-atom-command"), () => ({
   useAtomCommand: (() => async () =>
@@ -83,6 +97,7 @@ function setup() {
   state.relatedShells = [];
   state.threadTitles = { source: "Source" };
   state.archivedThreads = [];
+  state.passage = { origin: null, children: [], shells: [] };
   state.projection = {
     thread: {
       id: threadId,
@@ -593,4 +608,82 @@ it.each([1, 18])("continues scrolling the panel past a list of %i subagents", as
   viewport.scrollTop = 0;
   await userEvent.wheel(list, { delta: { y: 300 } });
   await vi.waitFor(() => expect(viewport.scrollTop).toBeGreaterThan(0));
+});
+
+it("lists passage links beside native lineage and opens their outlines without loading every chat", async () => {
+  setup();
+  const base = makeThreadProjectionFixture().thread;
+  const shell = (id: string, title: string, extra: object = {}) => ({
+    ...base,
+    id: ThreadId.make(id),
+    title,
+    lineage: { parentThreadId: null, relationshipToParent: null, sideChat: false },
+    forkedFrom: null,
+    ...extra,
+  });
+  const anchor = {
+    messageId: "answer-1",
+    quote: "cache the parsed config",
+    start: 0,
+    end: 23,
+    prefix: "",
+    suffix: "",
+  };
+  const record = (parent: string, child: string, mode: "continue" | "new") => ({
+    kind: "t4.passage-branch",
+    version: 1,
+    mode,
+    environmentId,
+    parentThreadId: parent,
+    childThreadId: child,
+    anchor,
+    forkedFrom: mode === "continue" ? { threadId: "source", runId: "run" } : null,
+    createdAt: "2026-11-29T10:00:00.000Z",
+  });
+  // This fork continued an answer the viewed thread inherited from `source`, which owns the run.
+  state.passage = {
+    origin: record("viewed", "fork", "continue"),
+    children: [record("fork", "new-child", "new")],
+    shells: [shell("viewed", "Viewed thread"), shell("new-child", "New branch")],
+  };
+  state.projection = {
+    ...(state.projection as Record<string, unknown>),
+    visibleTurnItems: [
+      {
+        sourceThreadId: threadId,
+        item: {
+          type: "assistant_message",
+          id: "i1",
+          messageId: "answer-1",
+          text: "TOPIC: caching",
+        },
+      },
+    ],
+  };
+  await using screen = await render(
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={threadId}
+      showLineage
+      showSideChats
+    />,
+    { router: "/environment/fork" },
+  );
+
+  // The run owner keeps its native row and merge-back; the passage source is the parent row.
+  await expect
+    .element(screen.getByRole("button", { name: "Merge back to source conversation" }))
+    .toBeVisible();
+  await expect.element(screen.getByText("New branch", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("1", { exact: true })).toBeVisible();
+
+  await screen.getByRole("button", { name: "Show outline of New branch" }).click();
+  await expect.element(screen.getByText("Covers the recent turns that are loaded.")).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Load earlier turns for the outline" }))
+    .toBeVisible();
+
+  await screen.getByText("Viewed thread", { exact: true }).click();
+  expect(screen.router?.state.location.pathname).toBe("/environment/viewed");
+  expect(screen.router?.state.location.hash).toMatch(/^assistant-citation=/);
 });
