@@ -1,6 +1,6 @@
 # T3 Code
 
-> **This checkout is T4 Code**, an unofficial fork. Read [docs/operations/t4-fork.md](docs/operations/t4-fork.md) first: it lists where the fork diverges and how to merge upstream. Product names, homes and bundle ids come from `packages/shared/src/appIdentity.ts`; T4 state lives in `~/.t4`. Treat `~/.t3` exactly as the rules below treat the live install: never start a server against it or write to it.
+> **This checkout is T4 Code**, an unofficial fork. On this branch T4 is a web client only: it pairs with an official, unmodified T3 Code server and must work with stock server methods. Do not add server RPCs, contracts or MCP tools for T4 features. Read [docs/operations/t4-fork.md](docs/operations/t4-fork.md) first. Product names, homes and bundle ids come from `packages/shared/src/appIdentity.ts`; T4 state lives in `~/.t4`. Treat `~/.t3` exactly as the rules below treat the live install: never start a server against it or write to it.
 
 T3 Code is a minimal GUI for coding agents. A Node WebSocket server wraps provider CLIs and agents (Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity, Kiro, Pi, Muse Code, fx) and serves web, desktop, and mobile clients.
 

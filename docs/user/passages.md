@@ -1,47 +1,64 @@
-# Notes and branches on answers
+# Notes on answers
 
-_T4 Code only._ Select any text in an agent's answer to see **Cite**, **Note** and **Branch**.
-
-## Notes
+_T4 Code only._ Select any text in an agent's answer to see **Cite** and **Note**.
 
 **Note** marks the passage and lets you write an optional comment to yourself. Saving a note never
 sends anything to the agent and never starts a turn.
 
 - Marked passages stay highlighted and show a note chip under the answer. Click the highlight or
   the chip to edit or delete the note.
-- Notes are saved on the computer that runs the thread, so they survive reloads and appear on every
-  device connected to it. The thread's agents can read them when they look (see below).
-- The thread details panel lists a thread's notes under **Outline**; click one to jump back to it.
+- Notes are saved in the thread's project folder on the computer that runs T3 Code, so they
+  survive reloads and appear in every T4 client paired with it.
+- **Note** appears once the thread's project has loaded, because notes are stored in its folder.
+- If two T4 clients edit the same note at once, the last save wins.
 
-## Branches
+## Where notes are stored
 
-**Branch** asks for a question and starts a new chat from the passage. Pick a mode:
+Each note is one JSON file:
 
-- **Continue** keeps the conversation up to the answer you selected, then asks your question.
-  Later turns of the original chat are left out. Some providers cannot continue from an answer, and
-  an answer must be loaded in the timeline; use New then.
-- **New** starts a fresh chat with only the quote and your question. Project instructions, tools and
-  permissions apply as usual, and its agent can read the original chat if it needs more context.
+```
+<project folder>/.t4/notes/<thread id>/<note id>.json
+```
 
-Branch chips appear under the answer each branch came from. A branch opens with a link back to its
-passage. Branches of branches work the same way, and each branch is an ordinary chat: it has its
-own status, can be settled or snoozed, and Continue branches can merge back like any fork.
+The thread folder is the thread id with every character other than letters, digits, `-` and `_`
+percent-encoded, so thread `mcp:8966…` is stored in `mcp%3A8966…`. Notes go in the project's own
+folder even when the thread runs in a worktree. `.t4/.gitignore` (containing `*`) keeps the folder
+out of git; T4 never edits the project's own `.gitignore`.
 
-## Finding your way
+A note file holds the quote and where it sits in the answer, plus your comment:
 
-The **Outline** section of the thread details panel shows:
+```json
+{
+  "kind": "t4.passage-note",
+  "version": 1,
+  "id": "25938152fe538f57d1d2862a",
+  "environmentId": "7a57e7e2-…",
+  "threadId": "mcp:8966cea9-…",
+  "anchor": {
+    "messageId": "message:…",
+    "quote": "the selected text",
+    "start": 0,
+    "end": 17,
+    "prefix": "text just before it",
+    "suffix": "text just after it"
+  },
+  "comment": "your note",
+  "createdAt": "2026-11-30T00:29:53.255Z",
+  "updatedAt": "2026-11-30T00:29:53.255Z"
+}
+```
 
-- the path from the first chat to this one, with back and forward through chats you visited and
-  arrows between sibling branches;
-- the passage this chat branched from;
-- this chat's notes;
-- **Outline of this chat**: lines the agent labelled `TOPIC:`, `DECISION:`, `DEFINITION:`,
-  `CORRECTION:`, `PREFERENCE:`, or `[WORKING: …]`, `[QUESTION: …]`, `[FINISHED: …]`, `[ERROR: …]`.
-  Click one to jump to it. Related threads have the same outline behind their expand arrow.
-
-Outlines are read only when you open them, and they never change a chat's status.
+T3 Code cannot delete files for a client, so deleting a note replaces its file with a short record
+that has `"deleted": true` and no quote or comment. Skip those when reading.
 
 ## For agents
 
-Agents read notes, a chat's branch source and its branches with the `t3_thread_passages` tool, and
-any related chat with `t3_thread_read`. Reading wakes no chat.
+Agents read notes with their usual file tools; nothing is added to their prompt. An agent working
+on thread `$T3CODE_THREAD_ID` finds its notes under `.t4/notes/` in the project folder (in a
+worktree, that is the main checkout listed first by `git worktree list`). For example:
+`ls <project folder>/.t4/notes/` and `cat <project folder>/.t4/notes/<thread folder>/*.json`.
+
+## Not available yet
+
+Branching a new chat from a passage, the branch outline and branch navigation are not part of this
+version.
