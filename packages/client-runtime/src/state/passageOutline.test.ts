@@ -4,6 +4,46 @@ import { describe, expect, it } from "vite-plus/test";
 import { passageOutlineEntries, threadPassageOutline } from "./passageOutline.ts";
 
 describe("passage outline", () => {
+  it("ignores indented code, nested fences and lazy blockquote continuations", () => {
+    const markdown = [
+      "    TOPIC: indented example",
+      "",
+      "> Quoted paragraph.",
+      "DECISION: lazy quote continuation",
+      "",
+      "````markdown",
+      "```",
+      "TOPIC: nested fence example",
+      "```",
+      "````",
+      "",
+      "TOPIC: real discussion",
+      "",
+      "- **DECISION:** actual list choice",
+    ].join("\n");
+    expect(passageOutlineEntries("answer", markdown).map((entry) => entry.text)).toEqual([
+      "real discussion",
+      "actual list choice",
+    ]);
+  });
+
+  it("keeps distinct long labels even when their displayed prefixes match", () => {
+    const prefix = "shared wording ".repeat(25);
+    const result = threadPassageOutline("thread", [
+      {
+        sourceThreadId: "thread",
+        item: {
+          type: "assistant_message",
+          id: "item",
+          messageId: "answer",
+          text: `TOPIC: ${prefix}alpha\nTOPIC: ${prefix}beta`,
+        },
+      },
+    ]);
+    expect(result.entries).toHaveLength(2);
+    expect(result.entries[0]!.text).toBe(result.entries[1]!.text);
+    expect(result.entries[0]!.selector.text).not.toBe(result.entries[1]!.selector.text);
+  });
   it("reads labelled lines and bracketed progress, and lands each on its rendered text", () => {
     const markdown = [
       "Intro mentioning a DECISION: inline is not a label.",

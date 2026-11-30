@@ -12,7 +12,6 @@ import { T, useGT } from "gt-react";
 import { ArrowLeftIcon, ArrowRightIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 
-import { useQuietThreadShell } from "../../../state/entities";
 import { buildThreadRouteParams } from "../../../threadRoutes";
 import { Button } from "../../ui/button";
 import { SharedTooltipTrigger } from "../../ui/shared-tooltip";
@@ -21,6 +20,7 @@ import {
   usePassageBranchChildrenAt,
   usePassageBranchOriginAt,
   usePassageThreadTarget,
+  usePassageAncestorThread,
 } from "./passageState";
 import { readingHistoryTarget, useReadingHistoryStore } from "./readingHistory";
 
@@ -181,12 +181,30 @@ export function PassageAncestorCrumbs(props: {
   const gt = useGT();
   const ref = scopeThreadRef(props.environmentId, ThreadId.make(props.threadId));
   const origin = usePassageBranchOriginAt(props.environmentId, props.cwd, props.threadId);
-  const shell = useQuietThreadShell(ref);
+  const needsNative =
+    origin.error === null && origin.data?.branch === null && origin.data.invalid === false;
+  const native = usePassageAncestorThread(needsNative ? ref : null);
+  if (needsNative && (native.pending || native.missing || native.error !== null)) {
+    return (
+      <>
+        <PathNote>
+          {native.pending ? (
+            <T>Checking…</T>
+          ) : (
+            <span aria-description={native.error ?? undefined}>
+              <T>Earlier path could not be read</T>
+            </span>
+          )}
+        </PathNote>
+        <Separator />
+      </>
+    );
+  }
   const step = passageAncestorStep({
     threadId: props.threadId,
     visited: props.visited,
     origin: { data: origin.data, error: origin.error },
-    nativeParentThreadId: nativeParentThreadId(shell),
+    nativeParentThreadId: nativeParentThreadId(native.thread),
   });
   switch (step.kind) {
     case "root":

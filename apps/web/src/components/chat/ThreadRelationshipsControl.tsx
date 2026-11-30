@@ -589,6 +589,7 @@ export function ThreadRelationshipsPanel(props: {
   );
   const shells: ReadonlyArray<OrchestrationV2ThreadShell> = [
     ...relationshipShells,
+    ...passageLinks.shells,
     ...(archivedShells ?? []),
   ];
   // T4 passage links join as client-only edges; native lineage keeps its own rows.

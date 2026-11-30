@@ -65,6 +65,8 @@ import {
   decodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
 import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
+import { passageOutlineEntries } from "@t3tools/client-runtime/state/passage-outline";
+import { resolveAssistantCitationRange } from "~/lib/assistantTextSelection";
 
 const environmentQuery = vi.hoisted(() => ({
   error: "Pull request not found" as string | null,
@@ -126,6 +128,12 @@ vi.mock(import("./passages/passageState"), async (original) => ({
     title: (ref && branchQueries.titles[ref.threadId]) ?? null,
     missing: branchQueries.missing,
     available: !branchQueries.missing,
+    error: null,
+  })) as never,
+  usePassageAncestorThread: (() => ({
+    thread: null,
+    pending: false,
+    missing: false,
     error: null,
   })) as never,
   usePassageBranchOriginAt: ((_environmentId: unknown, _cwd: unknown, threadId: string) => ({
@@ -3031,6 +3039,33 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
 });
 
 describe("MessagesTimeline passages", () => {
+  it("resolves outline selectors against the actual rendered markdown", async () => {
+    const text = [
+      "Introductory paragraph.",
+      "",
+      "- **DECISION:** use `SQLite` for [notes](https://example.com)",
+      "",
+      "Outside the list.",
+      "",
+      "    TOPIC: code example",
+      "",
+      "> Quoted paragraph.",
+      "TOPIC: lazy quote continuation",
+      "",
+      "[TOPIC: real discussion]",
+    ].join("\n");
+    await using screen = await renderTimeline([message(text, { role: "assistant" }, "answer")]);
+    await expect.element(screen.getByText("real discussion", { exact: false })).toBeVisible();
+    const source = screen.container.querySelector<HTMLElement>(
+      '[data-assistant-citation-source="answer"]',
+    )!;
+    const entries = passageOutlineEntries("answer", text);
+    expect(entries.map((entry) => entry.text)).toEqual(["use SQLite for notes", "real discussion"]);
+    for (const entry of entries) {
+      const range = resolveAssistantCitationRange(source, entry.selector);
+      expect(range?.toString().replace(/\s+/g, " ")).toBe(entry.selector.text);
+    }
+  });
   it("offers Note beside Cite, and noting sends nothing to the composer", async () => {
     passageQuery.data = null;
     const onCiteAssistantText = vi.fn(() => true);

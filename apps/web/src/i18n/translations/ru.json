@@ -12926,6 +12926,7 @@
   "ae9bf3873e70eec3": "This provider cannot continue from this response. New starts a fresh chat.",
   "342387391dcf7a2c": "Continue keeps the history up to this response. New starts a fresh chat with only the quote.",
   "8bdaf2b294941576": "Could not read where this branch came from",
+  "a46a8809f9498c2d": "Не удалось прочитать файл связи этой ветки, поэтому её источник неизвестен.",
   "1428adf3a102b7df": "Continued from",
   "efd1f166056f8c82": "New chat from",
   "ee9c234dcbe83573": "Источник недоступен",

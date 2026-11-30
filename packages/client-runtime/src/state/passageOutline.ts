@@ -1,5 +1,8 @@
 import { createAssistantTextSelector } from "@t3tools/shared/assistantCitations";
 import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
+import { unified } from "unified";
+import remarkParse from "remark-parse";
+import remarkGfm from "remark-gfm";
 
 // Agents can mark their answers with breadcrumb lines (`DECISION: …`, `[FINISHED: …]`). The outline
 // is read from a thread's loaded responses in the client; nothing is stored or sent for it.
@@ -49,36 +52,38 @@ export interface PassageOutlineEntry {
  * against: markers, link targets and code ticks dropped, blocks on their own lines. Lines in code
  * blocks and quotes are kept as text but are not labels; they show code or someone else's words.
  */
+const markdownParser = unified().use(remarkParse).use(remarkGfm);
+
+interface MarkdownNode {
+  readonly type: string;
+  readonly value?: string | undefined;
+  readonly children?: ReadonlyArray<MarkdownNode> | undefined;
+}
+
 function renderedLines(markdown: string): ReadonlyArray<{ text: string; labels: boolean }> {
   const lines: Array<{ text: string; labels: boolean }> = [];
-  let fence: string | null = null;
-  for (const raw of markdown.split(/\r?\n/)) {
-    const fenceMatch = /^[\t ]*(```+|~~~+)/.exec(raw);
-    if (fenceMatch) {
-      if (fence === null) fence = fenceMatch[1]!.slice(0, 3);
-      else if (fenceMatch[1]!.startsWith(fence)) fence = null;
-      continue;
+  const inlineText = (node: MarkdownNode): string => {
+    if (node.type === "image" || node.type === "html") return "";
+    if (node.type === "break") return "\n";
+    return node.value ?? node.children?.map(inlineText).join("") ?? "";
+  };
+  const append = (text: string, labels: boolean) => {
+    for (const line of text.split(/\r?\n/)) {
+      if (line.trim()) lines.push({ text: line.trim(), labels });
     }
-    if (fence !== null) {
-      lines.push({ text: raw, labels: false });
-      continue;
+  };
+  const visit = (node: MarkdownNode, labels: boolean) => {
+    if (node.type === "code") {
+      append(node.value ?? "", false);
+    } else if (node.type === "blockquote") {
+      node.children?.forEach((child) => visit(child, false));
+    } else if (node.type === "paragraph" || node.type === "heading" || node.type === "tableCell") {
+      append(inlineText(node), labels);
+    } else if (node.type !== "definition" && node.type !== "html") {
+      node.children?.forEach((child) => visit(child, labels));
     }
-    if (/^[\t ]*\|?[\t ]*:?-{3,}:?[\t ]*(\|[\t ]*:?-{3,}:?[\t ]*)*\|?[\t ]*$/.test(raw)) continue;
-    const quoted = /^[\t ]*>/.test(raw);
-    const text = raw
-      .replace(/^[\t ]*(?:>[\t ]?)+/, "")
-      .replace(/^[\t ]*#{1,6}[\t ]+/, "")
-      .replace(/^[\t ]*(?:[-*+]|\d+[.)])[\t ]+(?:\[[ xX]\][\t ]+)?/, "")
-      .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-      .replace(/<(https?:\/\/[^>\s]+)>/g, "$1")
-      .replace(/\*\*|__|~~|`/g, "")
-      .replace(/(^|[^\w*])\*(?=\S)([^*\n]*\S)\*(?=[^\w*]|$)/g, "$1$2")
-      .replace(/^[\t ]*\||\|[\t ]*$/g, "")
-      .replace(/\|/g, " ")
-      .trim();
-    if (text.length > 0) lines.push({ text, labels: !quoted });
-  }
+  };
+  visit(markdownParser.parse(markdown), true);
   return lines;
 }
 
@@ -138,7 +143,7 @@ function responseOutline(entries: ReadonlyArray<PassageOutlineEntry>) {
   const seen = new Set<string>();
   return entries.filter((entry) => {
     if (PROGRESS_KINDS.has(entry.kind) && entry !== progress) return false;
-    const key = `${entry.kind}\u001f${entry.text}`;
+    const key = `${entry.kind}\u001f${entry.selector.text}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

@@ -22,13 +22,34 @@ import {
 import { create } from "zustand";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
-import { useProject, useQuietThreadShell } from "../../../state/entities";
+import {
+  useProject,
+  useQuietThreadShell,
+  useQuietThreadProjection,
+  useThreadStatus,
+  useThreadError,
+} from "../../../state/entities";
 import { useEnvironmentQuery } from "../../../state/query";
 import { orchestrationEnvironment } from "../../../state/orchestration";
 import { environmentThreadShells } from "../../../state/threads";
 
 export const passageNotesStore = createPassageNoteAtoms(connectionAtomRuntime);
 export const passageBranchesStore = createPassageBranchAtoms(connectionAtomRuntime);
+
+/** Native forks can outlive their live shell; load their read-only detail before ending a path. */
+export function usePassageAncestorThread(threadRef: ScopedThreadRef | null) {
+  const shell = useQuietThreadShell(threadRef);
+  const lookupRef = threadRef !== null && shell === null ? threadRef : null;
+  const detail = useQuietThreadProjection(lookupRef)?.projection ?? null;
+  const status = useThreadStatus(lookupRef);
+  const error = useThreadError(lookupRef);
+  return {
+    thread: shell ?? detail?.thread ?? null,
+    pending: lookupRef !== null && detail === null && status !== "deleted" && error === null,
+    missing: lookupRef !== null && status === "deleted",
+    error,
+  };
+}
 
 /** Absence from the live shell alone does not mean a settled or archived chat was deleted. */
 export function usePassageThreadTarget(threadRef: ScopedThreadRef | null) {
