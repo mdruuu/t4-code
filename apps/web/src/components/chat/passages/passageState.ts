@@ -10,6 +10,7 @@ import { create } from "zustand";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import { useProject, useQuietThreadShell } from "../../../state/entities";
+import { useEnvironmentQuery } from "../../../state/query";
 
 export const passageNotesStore = createPassageNoteAtoms(connectionAtomRuntime);
 
@@ -26,6 +27,17 @@ export function usePassageNotesTarget(
   );
   if (threadRef === null || project === null) return null;
   return { cwd: project.workspaceRoot, threadId: threadRef.threadId };
+}
+
+/** The one thread query shared by its marks, load status and note editor. */
+export function usePassageNotes(threadRef: ScopedThreadRef | null) {
+  const target = usePassageNotesTarget(threadRef);
+  const query = useEnvironmentQuery(
+    threadRef === null || target === null
+      ? null
+      : passageNotesStore.notes({ environmentId: threadRef.environmentId, input: target }),
+  );
+  return { target, ...query };
 }
 
 function passageOfCitation(citation: AssistantCitation): PassageSelection {

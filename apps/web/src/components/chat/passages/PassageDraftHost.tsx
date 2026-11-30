@@ -22,6 +22,7 @@ import {
   citationOfPassage,
   passageNotesStore,
   usePassageDraftStore,
+  usePassageNotes,
   type PassageDraft,
 } from "./passageState";
 
@@ -54,21 +55,48 @@ function usePassageDraftHighlight(draft: PassageDraft) {
 export function PassageDraftHost({ threadRef }: { readonly threadRef: ScopedThreadRef | null }) {
   const draft = usePassageDraftStore((store) => store.draft);
   const close = usePassageDraftStore((store) => store.close);
-  if (
-    draft === null ||
-    threadRef === null ||
-    draft.threadRef.environmentId !== threadRef.environmentId ||
-    draft.threadRef.threadId !== threadRef.threadId
-  ) {
-    return null;
-  }
-  const anchor = { getBoundingClientRect: () => draft.anchor };
+  const query = usePassageNotes(threadRef);
+  const activeDraft =
+    draft !== null &&
+    threadRef !== null &&
+    draft.threadRef.environmentId === threadRef.environmentId &&
+    draft.threadRef.threadId === threadRef.threadId
+      ? draft
+      : null;
   return (
-    <Popover open onOpenChange={(open) => !open && close()}>
-      <PopoverPopup anchor={anchor} side="bottom" align="start" width="md" padding="compact">
-        <PassageNoteCard key={draft.note?.id ?? "new"} draft={draft} onDone={close} />
-      </PopoverPopup>
-    </Popover>
+    <>
+      {query.error === null ? null : (
+        <div
+          role="alert"
+          className="m-2 flex shrink-0 items-center gap-2 rounded border bg-background px-3 py-2 text-xs"
+        >
+          <span className="flex-1">
+            <T>Could not load notes</T>: {query.error}
+          </span>
+          <Button type="button" size="xs" variant="outline" onClick={query.refresh}>
+            <T>Retry</T>
+          </Button>
+        </div>
+      )}
+      {activeDraft === null ? null : (
+        <Popover open onOpenChange={(open) => !open && close()}>
+          <PopoverPopup
+            anchor={{ getBoundingClientRect: () => activeDraft.anchor }}
+            side="bottom"
+            align="start"
+            width="md"
+            padding="compact"
+          >
+            <PassageNoteCard
+              key={activeDraft.note?.id ?? "new"}
+              draft={activeDraft}
+              onDone={close}
+              loadError={query.error}
+            />
+          </PopoverPopup>
+        </Popover>
+      )}
+    </>
   );
 }
 
@@ -83,9 +111,11 @@ function PassageQuote({ text }: { readonly text: string }) {
 function PassageNoteCard({
   draft,
   onDone,
+  loadError,
 }: {
   readonly draft: PassageDraft;
   readonly onDone: () => void;
+  readonly loadError: string | null;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -103,7 +133,7 @@ function PassageNoteCard({
     return result;
   };
   const submit = async () => {
-    if (busy) return;
+    if (busy || loadError !== null) return;
     const result = await run(
       passageNoteWrite({
         environmentId: draft.threadRef.environmentId,
@@ -148,6 +178,7 @@ function PassageNoteCard({
         {draft.note === null ? <T>Note to self</T> : <T>Edit note</T>}
       </div>
       <PassageQuote text={draft.passage.text} />
+      {loadError === null ? null : <p className="text-xs text-destructive">{loadError}</p>}
       <Textarea
         size="sm"
         autoFocus
@@ -180,7 +211,7 @@ function PassageNoteCard({
         <Button type="button" size="xs" variant="ghost" onClick={onDone}>
           <T>Cancel</T>
         </Button>
-        <Button type="submit" size="xs" disabled={busy}>
+        <Button type="submit" size="xs" disabled={busy || loadError !== null}>
           {draft.note === null ? <T>Save note</T> : <T>Save</T>}
         </Button>
       </div>

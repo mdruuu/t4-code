@@ -124,6 +124,9 @@ export function SentMessageTimelineRow({
           onImageExpand={ctx.onImageExpand}
         />
       </AssistantCitationSource>
+      {ctx.passageMarks && ctx.threadRef ? (
+        <PassageMarks threadRef={ctx.threadRef} messageId={MessageId.make(row.id)} />
+      ) : null}
     </div>
   );
 }

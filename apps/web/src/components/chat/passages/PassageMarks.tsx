@@ -1,7 +1,6 @@
 import {
   passageOfNote,
   type PassageNote,
-  type PassageNotesTarget,
   type PassageSelection,
 } from "@t3tools/client-runtime/state/passage-notes";
 import type { MessageId, ScopedThreadRef } from "@t3tools/contracts";
@@ -10,27 +9,15 @@ import { StickyNoteIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { resolveAssistantCitationRange } from "~/lib/assistantTextSelection";
-import { useEnvironmentQuery } from "../../../state/query";
 import { Button } from "../../ui/button";
 import { observePassageHighlights, passageAtPoint } from "./passageHighlights";
-import { passageNotesStore, usePassageDraftStore, usePassageNotesTarget } from "./passageState";
+import { usePassageDraftStore, usePassageNotes } from "./passageState";
 
 const EMPTY_NOTES: ReadonlyArray<PassageNote> = [];
 
 function preview(text: string, limit = 48) {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length <= limit ? flat : `${flat.slice(0, limit - 1)}…`;
-}
-
-/** This thread's notes, read once per thread however many responses show them. */
-function useThreadPassageNotes(
-  environmentId: ScopedThreadRef["environmentId"],
-  target: PassageNotesTarget | null,
-) {
-  const query = useEnvironmentQuery(
-    target === null ? null : passageNotesStore.notes({ environmentId, input: target }),
-  );
-  return query.data?.notes ?? EMPTY_NOTES;
 }
 
 /**
@@ -48,9 +35,10 @@ export function PassageMarks({
   const containerRef = useRef<HTMLDivElement>(null);
   const [source, setSource] = useState<HTMLElement | null>(null);
   const openDraft = usePassageDraftStore((store) => store.open);
-  const target = usePassageNotesTarget(threadRef);
+  const query = usePassageNotes(threadRef);
+  const target = query.target;
   // The list keeps its identity while unchanged, so the effects below run only on real edits.
-  const threadNotes = useThreadPassageNotes(threadRef.environmentId, target);
+  const threadNotes = query.data?.notes ?? EMPTY_NOTES;
   const notes = threadNotes.filter((note) => note.anchor.messageId === messageId);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- finds the rendered response beside this row once it mounts; the source element is owned by AssistantCitationSource

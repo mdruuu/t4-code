@@ -54,8 +54,8 @@ that has `"deleted": true` and no quote or comment. Skip those when reading.
 ## For agents
 
 Agents read notes with their usual file tools; nothing is added to their prompt. An agent working
-on thread `$T3CODE_THREAD_ID` finds its notes under `.t4/notes/` in the project folder (in a
-worktree, that is the main checkout listed first by `git worktree list`). For example:
+on thread `$T3CODE_THREAD_ID` finds its notes under `.t4/notes/` in the project's registered folder.
+Use the project folder shown in T3, which can differ from the thread's worktree. For example:
 `ls <project folder>/.t4/notes/` and `cat <project folder>/.t4/notes/<thread folder>/*.json`.
 
 ## Not available yet

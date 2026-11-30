@@ -85,12 +85,24 @@ vi.mock(import("~/state/query"), async (original) => ({
 
 // Notes live in the thread's project folder; these tests stand in for a loaded project.
 const passageNotesRoot = vi.hoisted(() => ({ cwd: "/repo" as string | null }));
+const passageQuery = vi.hoisted(() => ({
+  data: null as unknown,
+  error: null as string | null,
+  refresh: vi.fn(),
+}));
 vi.mock(import("./passages/passageState"), async (original) => ({
   ...(await original()),
   usePassageNotesTarget: ((ref: ScopedThreadRef | null) =>
     ref === null || passageNotesRoot.cwd === null
       ? null
       : { cwd: passageNotesRoot.cwd, threadId: ref.threadId }) as never,
+  usePassageNotes: ((ref: ScopedThreadRef | null) => ({
+    ...passageQuery,
+    target:
+      ref === null || passageNotesRoot.cwd === null
+        ? null
+        : { cwd: passageNotesRoot.cwd, threadId: ref.threadId },
+  })) as never,
 }));
 
 const stubbedAsset = vi.hoisted(() => ({ url: "", failed: false }));
@@ -2979,7 +2991,7 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
 
 describe("MessagesTimeline passages", () => {
   it("offers Note beside Cite, and noting sends nothing to the composer", async () => {
-    environmentQuery.data = null;
+    passageQuery.data = null;
     const onCiteAssistantText = vi.fn(() => true);
     const text = "Persist notes beside the thread, not in the browser.";
     await using screen = await renderTimeline(
@@ -3007,7 +3019,7 @@ describe("MessagesTimeline passages", () => {
   });
 
   it("offers only Cite until the thread's project folder is known", async () => {
-    environmentQuery.data = null;
+    passageQuery.data = null;
     passageNotesRoot.cwd = null;
     onTestFinished(() => {
       passageNotesRoot.cwd = "/repo";
@@ -3025,46 +3037,85 @@ describe("MessagesTimeline passages", () => {
       .not.toBeInTheDocument();
   });
 
-  it("marks a saved note's passage and reopens it from its chip", async () => {
-    const text = "First, cache the parsed config once. Then reuse it.";
-    environmentQuery.data = {
-      notes: [
-        {
-          kind: "t4.passage-note",
-          version: 1,
-          id: "note00000001",
-          environmentId: "environment-local",
-          threadId: "thread-x",
-          anchor: {
-            messageId: "answer",
-            quote: "cache the parsed config",
-            start: 7,
-            end: 30,
-            prefix: "First, ",
-            suffix: " once. Then reuse it.",
+  it.each(["assistant", "sent-message"] as const)(
+    "marks and reopens a saved note on %s text",
+    async (kind) => {
+      const text = "First, cache the parsed config once. Then reuse it.";
+      passageQuery.data = {
+        notes: [
+          {
+            kind: "t4.passage-note",
+            version: 1,
+            id: "note00000001",
+            environmentId: "environment-local",
+            threadId: "thread-x",
+            anchor: {
+              messageId: "answer",
+              quote: "cache the parsed config",
+              start: 7,
+              end: 30,
+              prefix: "First, ",
+              suffix: " once. Then reuse it.",
+            },
+            comment: "check memory use",
+            createdAt: CREATED_AT,
+            updatedAt: CREATED_AT,
           },
-          comment: "check memory use",
-          createdAt: CREATED_AT,
-          updatedAt: CREATED_AT,
-        },
-      ],
-    };
+        ],
+      };
+      onTestFinished(() => {
+        passageQuery.data = null;
+      });
+      const row =
+        kind === "assistant"
+          ? message(text, { role: "assistant" }, "answer")
+          : {
+              id: "answer",
+              kind: "sent-message" as const,
+              createdAt: CREATED_AT,
+              runId: RunId.make("run-sent"),
+              text,
+            };
+      await using screen = await renderTimeline([row], {
+        onCiteAssistantText: () => true,
+      });
+      await expect.element(screen.getByText(text)).toBeVisible();
+      await vi.waitFor(() => {
+        const ranges = [...(CSS.highlights.get("t4-passage-note") ?? [])] as Range[];
+        expect(ranges.map((range) => range.toString())).toEqual(["cache the parsed config"]);
+      });
+      await page.getByRole("button", { name: "Open note on cache the parsed config" }).click();
+      await expect.element(page.getByText("Edit note")).toBeVisible();
+      await expect
+        .element(page.getByRole("textbox", { name: "Note" }))
+        .toHaveValue("check memory use");
+      await expect.element(page.getByRole("button", { name: "Delete" })).toBeVisible();
+    },
+  );
+
+  it("shows one note read error with retry and prevents a misleading save", async () => {
+    passageQuery.error = "The notes directory could not be read.";
     onTestFinished(() => {
-      environmentQuery.data = null;
+      passageQuery.error = null;
     });
-    await using screen = await renderTimeline([message(text, { role: "assistant" }, "answer")], {
-      onCiteAssistantText: () => true,
-    });
-    await expect.element(screen.getByText(text)).toBeVisible();
-    await vi.waitFor(() => {
-      const ranges = [...(CSS.highlights.get("t4-passage-note") ?? [])] as Range[];
-      expect(ranges.map((range) => range.toString())).toEqual(["cache the parsed config"]);
-    });
-    await page.getByRole("button", { name: "Open note on cache the parsed config" }).click();
-    await expect.element(page.getByText("Edit note")).toBeVisible();
+    const text = "Keep notes available after a temporary file read failure.";
+    await using screen = await renderTimeline(
+      [
+        message(text, { role: "assistant" }, "answer"),
+        message("Another answer", { role: "assistant" }, "answer-2"),
+      ],
+      { onCiteAssistantText: () => true },
+    );
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    const alerts = screen.getByRole("alert").elements();
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]!.textContent).toContain("Could not load notes");
+    await screen.getByRole("button", { name: "Retry", exact: true }).click();
+    expect(passageQuery.refresh).toHaveBeenCalled();
+    await userEvent.tripleClick(screen.getByText(text));
+    await page.getByRole("button", { name: "Add a private note to the selection" }).click();
     await expect
-      .element(page.getByRole("textbox", { name: "Note" }))
-      .toHaveValue("check memory use");
-    await expect.element(page.getByRole("button", { name: "Delete" })).toBeVisible();
+      .element(page.getByRole("button", { name: "Save note", exact: true }))
+      .toBeDisabled();
   });
 });

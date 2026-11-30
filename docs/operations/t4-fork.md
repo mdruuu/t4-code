@@ -62,8 +62,10 @@ worktree), written and listed with stock `projects.writeFile`, `projects.readFil
   client serializes a thread's writes; across clients the last save wins. Each note is its own
   file, so two notes never overwrite each other and there is no shared index.
 - **Cost:** creating a file makes the server rescan the project's file index; editing an existing
-  note does not. A thread's notes load as one directory listing plus one read per file (capped at
-  500).
+  note does not. A thread's notes load as one directory listing plus one read per file.
+  Reads run eight at a time; note records are never silently sliced away.
+  A failed or incomplete directory read shows a thread-level error with Retry and blocks new saves
+  until the collection can be read again.
 - **Write access:** `writeFile` only accepts registered workspaces, so notes need a real project.
   Saving needs the session's `filesystem:write` scope; a pairing link without it cannot save notes.
 - **Agents** read the files with ordinary tools; saving a note adds nothing to prompts or project

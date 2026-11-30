@@ -5,6 +5,7 @@ import {
   type MessageId,
   type ProjectEntry,
   type ProjectReadFileResult,
+  ProjectReadFileError,
   ProjectWriteFileError,
   type ThreadId,
   WS_METHODS,
@@ -31,8 +32,6 @@ const PASSAGE_NOTES_IGNORE = `${PASSAGE_NOTES_ROOT}/.gitignore`;
 const PASSAGE_NOTES_IGNORE_CONTENTS = "# Written by T4 Code: keeps its notes out of git.\n*\n";
 const PASSAGE_NOTE_KIND = "t4.passage-note";
 export const PASSAGE_NOTE_MAX_COMMENT_LENGTH = 8_000;
-/** Notes read for one thread; each is one file read, so the cap bounds a thread's load. */
-const PASSAGE_NOTES_MAX_PER_THREAD = 500;
 const READ_CONCURRENCY = 8;
 
 /**
@@ -202,8 +201,7 @@ export function passageNoteFilePaths(entries: ReadonlyArray<ProjectEntry>): Read
   return entries
     .filter((entry) => entry.kind === "file" && entry.path.endsWith(".json"))
     .map((entry) => entry.path)
-    .sort()
-    .slice(0, PASSAGE_NOTES_MAX_PER_THREAD);
+    .sort();
 }
 
 export interface PassageNotesTarget {
@@ -212,7 +210,9 @@ export interface PassageNotesTarget {
   readonly threadId: ThreadId;
 }
 
-const listThreadNotes = Effect.fn("PassageNotes.list")(function* (target: PassageNotesTarget) {
+const listThreadNotePaths = Effect.fn("PassageNotes.listPaths")(function* (
+  target: PassageNotesTarget,
+) {
   const folder = passageNotesFolder(target.threadId);
   const listing = yield* request(WS_METHODS.projectsListEntries, {
     cwd: target.cwd,
@@ -233,9 +233,22 @@ const listThreadNotes = Effect.fn("PassageNotes.list")(function* (target: Passag
       ),
     ),
   );
-  if (listing === null) return { notes: [] as ReadonlyArray<PassageNote> };
+  if (listing === null) return [] as ReadonlyArray<string>;
+  if (listing.truncated) {
+    return yield* new ProjectReadFileError({
+      cwd: target.cwd,
+      relativePath: folder,
+      failure: "operation_failed",
+      cause: new Error("The server returned an incomplete notes directory listing."),
+    });
+  }
+  return passageNoteFilePaths(listing.entries);
+});
+
+const listThreadNotes = Effect.fn("PassageNotes.list")(function* (target: PassageNotesTarget) {
+  const paths = yield* listThreadNotePaths(target);
   const files = yield* Effect.forEach(
-    passageNoteFilePaths(listing.entries),
+    paths,
     (relativePath) =>
       request(WS_METHODS.projectsReadFile, {
         cwd: target.cwd,
@@ -285,6 +298,19 @@ export function createPassageNoteAtoms<R, ER>(
       }) => JSON.stringify([environmentId, input.cwd, input.threadId]),
     },
     execute: Effect.fn("PassageNotes.write")(function* (input: PassageNoteWriteInput) {
+      // Do not report a save as usable when the server cannot list the collection it belongs to.
+      yield* listThreadNotePaths(input).pipe(
+        Effect.mapError((error) =>
+          error._tag === "EnvironmentRpcUnavailableError"
+            ? error
+            : new ProjectWriteFileError({
+                cwd: input.cwd,
+                relativePath: passageNotesFolder(input.threadId),
+                failure: "operation_failed",
+                cause: error,
+              }),
+        ),
+      );
       const ignore = yield* request(WS_METHODS.projectsReadFile, {
         cwd: input.cwd,
         relativePath: PASSAGE_NOTES_IGNORE,

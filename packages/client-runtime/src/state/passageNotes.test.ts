@@ -144,6 +144,16 @@ describe("passage note files", () => {
     ).toEqual([".t4/notes/t/a.json", ".t4/notes/t/b.json"]);
   });
 
+  it("keeps note files beyond 500 records, including after earlier notes were deleted", () => {
+    const entries = Array.from({ length: 520 }, (_, index) => ({
+      path: `.t4/notes/t/note${String(index).padStart(8, "0")}.json`,
+      kind: "file" as const,
+    }));
+    const paths = passageNoteFilePaths(entries);
+    expect(paths).toHaveLength(520);
+    expect(paths.at(-1)).toBe(entries.at(-1)!.path);
+  });
+
   it("percent-encodes thread ids so none can leave its folder", () => {
     expect(passageNoteThreadSegment("thread_1-A")).toBe("thread_1-A");
     expect(passageNoteThreadSegment("mcp:8966cea9-4451")).toBe("mcp%3A8966cea9-4451");
